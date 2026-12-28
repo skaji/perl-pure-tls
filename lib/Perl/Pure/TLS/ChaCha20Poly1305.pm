@@ -27,7 +27,7 @@ my sub quarter_round ($state, $i, $j, $k, $l) {
     $state->@[$i, $j, $k, $l] = ($a, $b, $c, $d);
 }
 
-my sub block ($initial, $counter) {
+sub _block ($initial, $counter) {
     $initial->[12] = $counter;
     my @x = $initial->@*;
     for (1 .. 10) {
@@ -43,9 +43,9 @@ my sub block ($initial, $counter) {
     return pack 'V16', map { ($x[$_] + $initial->[$_]) % WORD } 0 .. 15;
 }
 
-my sub crypt ($initial, $bytes) {
+sub _crypt ($initial, $bytes) {
     my $stream = '';
-    $stream .= block($initial, $_) for 1 .. int((length($bytes) + 63) / 64);
+    $stream .= _block($initial, $_) for 1 .. int((length($bytes) + 63) / 64);
     return $bytes ^. substr($stream, 0, length($bytes));
 }
 
@@ -120,7 +120,7 @@ sub _poly1305 ($key, $message) {
 # RFC 8439, section 2.8. Counter zero supplies the one-time MAC key.
 # Data encryption starts at counter one. Both byte lengths fit in 32 bits.
 my sub tag ($initial, $aad, $ciphertext) {
-    my $key = substr(block($initial, 0), 0, 32);
+    my $key = substr(_block($initial, 0), 0, 32);
     my $input = $aad . ("\0" x (-length($aad) % 16))
               . $ciphertext . ("\0" x (-length($ciphertext) % 16))
               . pack('V4', length($aad), 0, length($ciphertext), 0);
@@ -142,7 +142,7 @@ my sub initial_state ($key, $nonce, $aad, $data, $tag_length) {
 # The caller must supply a fresh 96-bit nonce for every record under a key.
 sub seal ($key, $nonce, $aad, $plaintext) {
     my $initial = initial_state($key, $nonce, $aad, $plaintext, 0);
-    my $ciphertext = crypt($initial, $plaintext);
+    my $ciphertext = _crypt($initial, $plaintext);
     return $ciphertext . tag($initial, $aad, $ciphertext);
 }
 
@@ -151,7 +151,7 @@ sub open ($key, $nonce, $aad, $ciphertext) {
     my $tag = substr($ciphertext, -16, 16, '');
     my $expected = tag($initial, $aad, $ciphertext);
     die "ChaCha20-Poly1305 authentication failed" if unpack('%32C*', $tag ^. $expected);
-    return crypt($initial, $ciphertext);
+    return _crypt($initial, $ciphertext);
 }
 
 1;
