@@ -69,4 +69,17 @@ ok !eval { Perl::Pure::TLS::HKDF::extract(undef, ''); 1 }, 'reject undefined sal
 ok !eval { Perl::Pure::TLS::HKDF::extract('', "\x{100}"); 1 }, 'reject wide IKM';
 ok !eval { Perl::Pure::TLS::HKDF::expand($prk, "\x{100}", 1); 1 }, 'reject wide info';
 
+# RFC 5869 A.1 inputs with SHA-384, checked with OpenSSL HKDF.
+my $prk384 = Perl::Pure::TLS::HKDF::extract($cases[0]{salt}, $cases[0]{ikm}, 384);
+is unpack('H*', $prk384),
+    '704b39990779ce1dc548052c7dc39f303570dd13fb39f7acc564680bef80e8de'
+  . 'c70ee9a7e1f3e293ef68eceb072a5ade', 'SHA-384 Extract';
+is unpack('H*', Perl::Pure::TLS::HKDF::expand($prk384, $info, 66, 384)),
+    '9b5097a86038b805309076a44b3a9f38063e25b516dcbf369f394cfab43685f7'
+  . '48b6457763e4f0204fc5d95d1da3e62587b22eb8943d0fab6bb631a2fe9df1a68c6c',
+    'SHA-384 Expand across blocks';
+ok !eval { Perl::Pure::TLS::HKDF::expand($prk384, '', 255 * 48 + 1, 384); 1 }, 'SHA-384 limit';
+ok !eval { Perl::Pure::TLS::HKDF::expand($prk, '', 1, 384); 1 }, 'short SHA-384 key';
+ok !eval { Perl::Pure::TLS::HKDF::extract('', '', 512); 1 }, 'unsupported hash';
+
 done_testing;

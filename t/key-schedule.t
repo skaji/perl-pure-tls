@@ -40,4 +40,20 @@ is finished($v{c_hs}, $hash), $v{client_finished}, 'client Finished';
 for my $side (qw(c s)) {
     is expand_label($master, "$side ap traffic", $hash), $v{$side . '_ap'}, "$side application traffic";
 }
+
+# Independently computed with Python hmac and hashlib.sha384. Both ECDHE
+# groups produce 32-byte inputs even when the selected hash is SHA-384.
+my $hs384 = handshake_secret(pack('C*', 0 .. 31), 384);
+is unpack('H*', $hs384),
+    '03e67b8797b8868b32c737ad09d2454266b47b828fe83999484501c1d0f12bfe'
+  . 'fdecf2341ab055c50f8f81a4d91610dd', 'SHA-384 handshake secret';
+is unpack('H*', master_secret($hs384)),
+    '16d23b35c31232dd08cf8189bfb64942b4232e1b8787e94fa3fbf16413dc38ed'
+  . '5a7b3410e633a2cc9c790e22541ffae7', 'SHA-384 master secret';
+my $context = Digest::SHA::sha384('test transcript');
+my $traffic = expand_label($hs384, 's hs traffic', $context);
+is unpack('H*', finished($traffic, $context)),
+    'b17fbf29b2fe4b3ca8d6fc0c5acc3f756a0395015b5e410a23c185caef6844a2'
+  . '816f7c43ca8be518c3fa94d51c358c71', 'SHA-384 Finished';
+ok !eval { finished($traffic, $hash); 1 }, 'reject mismatched transcript hash';
 done_testing;
