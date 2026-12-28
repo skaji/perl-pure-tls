@@ -153,6 +153,17 @@ is $c->drain, $writer->update->seal(23, 'updated'), 'write sequence reset';
 $c->feed("\x17");
 ok !$c->idle, 'partial record prevents reuse';
 
+my $long = established();
+my $peer = $class->new($v{c_ap});
+$long->{writer}{seq} = $peer->{seq} = 2**24 - 1;
+$long->write('fresh');
+my $rekey = $peer->seal(22, message(24, "\0"));
+is $long->drain, $rekey . $peer->update->seal(23, 'fresh'), 'rotate before writer limit';
+$long->{updates} = 2**48 - 1;
+$long->{writer}{seq} = 2**24 - 1;
+rejected sub { $long->write('never') }, qr/update limit/, 'stop at the send epoch limit';
+is $long->drain, '', 'no output past last write epoch';
+
 for my $case (
     [raw(20, "\1"), qr/encrypted/],
     [raw(21, "\1\0"), qr/encrypted/],

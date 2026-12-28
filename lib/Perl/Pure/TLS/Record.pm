@@ -18,6 +18,7 @@ sub new ($class, $secret, $suite = cipher_suite(0x1301)) {
         key    => expand_label($secret, 'key', '', $suite->{key_size}),
         iv     => expand_label($secret, 'iv', '', 12),
         seq    => 0,
+        high   => 0,
     }, $class;
 }
 
@@ -25,14 +26,27 @@ sub update ($self) {
     return __PACKAGE__->new(expand_label($self->{secret}, 'traffic upd'), $self->{suite});
 }
 
+# RFC 9846 sections 5.3 and 5.5. Reserve the last outgoing record for
+# KeyUpdate. Do not impose our sending policy on the peer.
+use constant SEND_LIMIT => 1 << 24;
+sub needs_update ($self) { return $self->{seq} >= SEND_LIMIT - 1 }
+
 my sub nonce ($self) {
-    # Apply the same conservative record limit to all three suites.
-    die "TLS traffic key exhausted" if $self->{seq} >= 2**24;
-    return $self->{iv} ^. pack('x8N', $self->{seq}++);
+    # Two words keep all 64 sequence bits exact on 32-bit Perls.
+    die "TLS record sequence exhausted" if $self->{high} > 0xffffffff;
+    my $nonce = $self->{iv} ^. pack('x4NN', $self->{high}, $self->{seq});
+    if ($self->{seq} == 0xffffffff) {
+        $self->{seq} = 0;
+        ++$self->{high};
+    } else {
+        ++$self->{seq};
+    }
+    return $nonce;
 }
 
 sub seal ($self, $type, $bytes) {
     die "TLS plaintext too long" if length($bytes) > 16384;
+    die "TLS traffic key exhausted" if $self->{high} || $self->{seq} >= SEND_LIMIT;
     my $header = pack('Cnn', 23, 0x0303, length($bytes) + 17);
     return $header . $self->{suite}{seal}->(
         $self->{key}, nonce($self), $header, $bytes . chr($type)

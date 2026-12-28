@@ -112,13 +112,18 @@ my sub finish_handshake ($self, $body, $before) {
     $self->{state} = 'connected';
 }
 
+my sub send_key_update ($self) {
+    # RFC 9846 section 4.7.3. Send under the old key, then switch.
+    die "TLS key update limit reached" if ($self->{updates} // 0) >= 2**48 - 1;
+    $self->{outgoing} .= $self->{writer}->seal(22, message(24, "\0"));
+    $self->{writer} = $self->{writer}->update;
+    ++$self->{updates};
+}
+
 my sub key_update ($self, $body) {
     die "Malformed KeyUpdate" unless $body eq "\0" || $body eq "\1";
     $self->{reader} = $self->{reader}->update;
-    if ($body eq "\1" && !$self->{sent_close}) {
-        $self->{outgoing} .= $self->{writer}->seal(22, message(24, "\0"));
-        $self->{writer} = $self->{writer}->update;
-    }
+    send_key_update($self) if $body eq "\1" && !$self->{sent_close};
 }
 
 my %expected = (ServerHello => 2, EncryptedExtensions => 8, Certificate => 11,
@@ -237,6 +242,7 @@ sub feed ($self, $chunk) {
 
 sub write ($self, $bytes) {
     die "TLS connection not writable" unless $self->connected && !$self->{sent_close};
+    send_key_update($self) if $self->{writer}->needs_update;
     $self->{outgoing} .= $self->{writer}->seal(23, $bytes);
 }
 

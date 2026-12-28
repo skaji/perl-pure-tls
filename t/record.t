@@ -71,4 +71,20 @@ for my $case (
     ok !eval { decode($in, pack 'H*', $records[0]); 1 }, 'reject record under old keys';
     ok !eval { $class->new($secret . "\0", $suite); 1 }, 'reject wrong secret length';
 }
+
+# Independent Node ChaCha20-Poly1305 records at the 32- and 64-bit
+# sequence boundaries. Long-lived peers can send past our own limit.
+my $large = $class->new("\xaa" x 32, cipher_suite(0x1303));
+$large->{seq} = 0xffffffff;
+for my $hex (qw(
+    170303001897c4e61c5b6d18fd75aefdaf47998ccc59cc33ee862e0c4f
+    170303001818992f1961828c498f15881f2af1db064dcdb929e9ac353a
+)) {
+    is_deeply decode($large, pack 'H*', $hex), [23, 'payload'], 'carry sequence into high word';
+}
+$large->{seq} = $large->{high} = 0xffffffff;
+my $last = pack 'H*', '17030300186419086ad2d0505993d9d5683da1d0ecfdbb61d0913909ef';
+is_deeply decode($large, $last), [23, 'payload'], 'last 64-bit sequence';
+eval { decode($large, $last) };
+like $@, qr/sequence exhausted/, 'never wrap a record nonce';
 done_testing;
