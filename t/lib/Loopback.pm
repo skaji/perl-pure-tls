@@ -11,9 +11,7 @@ use IPC::Open2 qw(open2);
 use JSON::PP qw(decode_json);
 use Test::More ();
 
-sub start ($class) {
-    Test::More::plan(skip_all => 'the TLS client requires /dev/urandom on Unix')
-        unless $^O eq 'MSWin32' || -r '/dev/urandom';
+my sub build_server ($dir) {
     my $source = File::Spec->rel2abs(
         File::Spec->catfile(dirname(__FILE__), '..', '..', 'develop', 'server.go')
     );
@@ -22,8 +20,6 @@ sub start ($class) {
     Test::More::plan(skip_all => 'Go is required for the loopback fixture')
         unless grep { -x File::Spec->catfile($_, $exe) } File::Spec->path;
 
-    my $dir = File::Temp->newdir;
-    my $ca = File::Spec->catfile($dir, 'ca.pem');
     # The fixture only imports Go standard library packages. Keep tests offline.
     local $ENV{GOTOOLCHAIN} = 'local';
     local $ENV{GOPROXY} = 'off';
@@ -36,6 +32,21 @@ sub start ($class) {
     # Run the server directly so the pipe handles belong to one child.
     my $server = File::Spec->catfile($dir, $^O eq 'MSWin32' ? 'server.exe' : 'server');
     system($exe, 'build', '-o', $server, $source) == 0 or die "Cannot build Go fixture";
+    return $server;
+}
+
+sub start ($class, $server = undef) {
+    Test::More::plan(skip_all => 'the TLS client requires /dev/urandom on Unix')
+        unless $^O eq 'MSWin32' || -r '/dev/urandom';
+    my $dir = File::Temp->newdir;
+    if (defined $server) {
+        # Benchmarks may be run on a guest without the Go toolchain.
+        $server = File::Spec->rel2abs($server);
+        die "Invalid Go fixture" unless -f $server && -x _;
+    } else {
+        $server = build_server($dir);
+    }
+    my $ca = File::Spec->catfile($dir, 'ca.pem');
     my $pid = open2(my $reader, my $writer, $server, $ca);
     binmode $reader, ':raw' or die "Cannot read fixture pipe as bytes: $!";
     binmode $writer, ':raw' or die "Cannot write fixture pipe as bytes: $!";

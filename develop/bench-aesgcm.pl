@@ -4,24 +4,36 @@ use experimental qw(lexical_subs signatures);
 
 use experimental qw(bitwise);
 use Config;
+use Getopt::Long qw(GetOptions);
 use Time::HiRes qw(time);
 use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
 
 # Run from the checkout root. The raw and https modes also work with
 # pre-optimization modules on the library path.
+my ($mirror, $fixture);
+GetOptions('file' => \$mirror, 'fixture=s' => \$fixture) or die "Invalid benchmark options\n";
 my $mode = shift // 'all';
 my $runs = shift // 5;
 my $size = shift;
-my $download = $mode eq 'download' || $mode eq 'ktls';
+my $experiment = $mode eq 'ktls' ? 'Perl::Pure::TLS::KTLS'
+               : $mode eq 'workers' ? 'Perl::Pure::TLS::Parallel' : undef;
+my $workers = $mode eq 'workers' ? shift // 8 : undef;
+my $download = $mode eq 'download' || defined $experiment;
 die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
   . "       $0 https [runs] [short|4|16]\n"
-  . "       $0 download|ktls [runs] [short|4|16]\n"
+  . "       $0 download|ktls [runs] [short|4|16] [--file]\n"
+  . "       $0 workers [runs] [both|4|16] [workers] [--file]\n"
+  . "       Use --fixture PATH for a prebuilt HTTPS server.\n"
   . "       $0 memory [contexts] [bytes]\n"
-    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|https|download|ktls|memory)\z/
+    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|https|download|ktls|workers|memory)\z/
+        && (!$mirror || ($download && ($size // '') ne 'short'))
+        && (!defined($fixture) || $download || $mode eq 'https')
         && $runs =~ /\A(?:0|[1-9][0-9]*)\z/ && ($runs || $mode eq 'memory')
-        && (!defined($size) || ($mode eq 'https' || $download ? $size =~ /\A(?:short|4|16)\z/
+        && (!defined($size) || ($mode eq 'workers' ? $size =~ /\A(?:both|4|16)\z/
+            : $mode eq 'https' || $download ? $size =~ /\A(?:short|4|16)\z/
             : $size =~ /\A[1-9][0-9]*\z/ && $size <= 16624));
 
+undef $size if $mode eq 'workers' && ($size // '') eq 'both';
 $| = 1;
 say "Perl $^V ($Config{archname}, IV $Config{ivsize} bytes)";
 
@@ -43,6 +55,7 @@ my sub measure ($name, $bytes, $count, $work, $check, $prepare = undef) {
     my $rate = $bytes ? sprintf('%.2f MiB/s', $bytes / 1048576 / $median) : '';
     printf "%-19s %13s %10.4f ms  [%s]\n", $name, $rate, $median * 1000,
         join(' ', map { sprintf '%.4f', $_ * 1000 } @times);
+    return $median;
 }
 
 my sub https () {
@@ -50,10 +63,19 @@ my sub https () {
     die "Put the HTTP::Tiny fork first in PERL5LIB\n" unless HTTP::Tiny->can('SSL_backend');
     require Perl::Pure::TLS::Wire;
     require './t/lib/Loopback.pm';
-    my $server = Loopback->start;
+    my $server = Loopback->start($fixture);
     my $url = $server->url;
     my $peer = {peer => '127.0.0.1'};
     my $body = pack('C*', 0 .. 255) x 40960;
+    my ($dir, $file);
+    if ($mirror) {
+        require File::Temp;
+        require File::Spec;
+        $dir = File::Temp->newdir;
+        $file = File::Spec->catfile($dir, 'download.bin');
+        say 'HTTP::Tiny mirror to a temporary file (including close and rename)';
+    }
+    my %times;
     for my $case (
         ['Perl::Pure::TLS', 0x1301],
         $download ? () : (['Perl::Pure::TLS', 0x1303]),
@@ -61,8 +83,7 @@ my sub https () {
     ) {
         my ($backend, $id) = $case->@*;
         my $suite = cipher_suite($id)->{name};
-        my $name = $mode eq 'ktls' && $backend eq 'Perl::Pure::TLS'
-            ? 'Perl::Pure::TLS::KTLS' : $backend;
+        my $name = $experiment && $backend eq 'Perl::Pure::TLS' ? $experiment : $backend;
         say "$name $suite";
         # As in t/loopback.t, restrict only this process's ClientHello.
         no warnings qw(once redefine);
@@ -80,16 +101,28 @@ my sub https () {
             my $target = $url . ($short ? '' : $write eq '4' ? '10m' : '10m-16k');
             my $label = $short ? 'short' : "10 MiB / $write KiB";
             my $bytes = $short ? 0 : length($body);
+            my $http = $client->();
+            # mirror modifies the options hash and can issue conditional
+            # requests for an existing destination. Use a fresh one each time.
+            my $fetch = $mirror ? sub { $http->mirror($target, $file, { %$peer }) }
+                                : sub { $http->get($target, $peer) };
             my $check = sub ($res) {
                 die $res->{content} unless $res->{status} == 200;
                 die "Wrong cipher suite" unless $res->{headers}{'x-cipher-suite'} eq $suite;
+                if ($mirror) {
+                    open my $fh, '<:raw', $file or die "Open download: $!";
+                    local $/;
+                    die "Wrong file content" unless <$fh> eq $body;
+                    close $fh or die "Close download: $!";
+                    unlink $file or die "Remove download: $!";
+                    return;
+                }
                 die "Wrong response" unless $short ? $res->{content} =~ /\ATLSv1\.3 localhost \d+\n\z/
                     : $res->{content} eq $body;
             };
             # Keep client creation and the previous connection's teardown
             # outside the first GET. Start the reuse run on a fresh client.
-            my $http = $client->();
-            measure("new $label", $bytes, 1, sub { $http->get($target, $peer) }, sub ($res) {
+            my $new = measure("new $label", $bytes, 1, $fetch, sub ($res) {
                 $check->($res);
                 $http = $client->();
             });
@@ -97,9 +130,17 @@ my sub https () {
             # in /. Check it at both ends without adding GETs between runs.
             my $first = $http->get($url, $peer);
             die "Cannot establish connection" unless $first->{success};
-            measure("reuse $label", $bytes, 1, sub { $http->get($target, $peer) }, $check);
+            my $reuse = measure("reuse $label", $bytes, 1, $fetch, $check);
             my $last = $http->get($url, $peer);
             die "Connection changed" unless $last->{success} && $last->{content} eq $first->{content};
+            if ($download) {
+                if ($backend eq 'Perl::Pure::TLS') {
+                    $times{$write} = [$new, $reuse];
+                } else {
+                    printf "Time ratio to IO::Socket::SSL ($label)  new %.2fx  reuse %.2fx\n",
+                        $times{$write}[0] / $new, $times{$write}[1] / $reuse;
+                }
+            }
         }
     }
 }
@@ -124,15 +165,23 @@ if ($mode eq 'memory') {
 }
 
 say "Median of $runs samples";
-if ($mode eq 'ktls') {
+if ($experiment) {
     # Keep the checkout-only backend local to this benchmark. HTTP::Tiny
     # continues to handle trust, deadlines and connection reuse as usual.
-    require Perl::Pure::TLS::KTLS;
+    if ($mode eq 'ktls') {
+        require Perl::Pure::TLS::KTLS;
+    } else {
+        require Perl::Pure::TLS::Parallel;
+        my $start = time;
+        Perl::Pure::TLS::Parallel->start($workers);
+        printf "Started %d workers in %.4f ms before the HTTP measurements\n",
+            $workers, (time - $start) * 1000;
+    }
     my $connect = \&Perl::Pure::TLS::connect;
     no warnings 'redefine';
     local *Perl::Pure::TLS::connect = sub ($class, %args) {
         local *Perl::Pure::TLS::connect = $connect;
-        return Perl::Pure::TLS::KTLS->connect(%args);
+        return $experiment->connect(%args);
     };
     https();
     exit;

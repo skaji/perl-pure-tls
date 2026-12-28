@@ -111,7 +111,12 @@ responses, table setup and concurrent memory use still favor it.
 3. Keep the [Linux kTLS experiment](README.md#linux-ktls-experiment)
    opt-in until fragmented KeyUpdate and visibility of buffered ciphertext
    have a reliable solution across supported kernels.
-4. Keep comparing against independent vectors on both integer widths.
+4. Measure the [Unix worker experiment](README.md#unix-worker-experiment)
+   separately from the single-process library. Include startup, CPU cost,
+   retained memory and key lifetime before considering any integration.
+   Check both file downloads and in-memory responses. The latter can
+   retain freed allocator pages across samples on macOS.
+5. Keep comparing against independent vectors on both integer widths.
    Review timing behavior separately. Passing functional tests does not
    establish constant-time execution in Perl.
 

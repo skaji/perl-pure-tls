@@ -102,6 +102,7 @@ perl -Ilib develop/bench-aesgcm.pl all 7
 perl -Ilib develop/bench-aesgcm.pl stages 7 4097
 perl -Ilib develop/bench-aesgcm.pl records 7
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5
+perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl download 9 --file
 /usr/bin/time -l perl -Ilib develop/bench-aesgcm.pl memory 4 16385
 perl -Ilib develop/check-aesgcm.pl random 1024
 perl -Ilib develop/check-aesgcm.pl all
@@ -122,13 +123,31 @@ perl -Ilib develop/check-aesgcm.pl all
   response and connection identity.
 * `download` limits the comparison to AES-128-GCM on both backends and
   defaults to the two 10 MiB responses. Use the same HTTP::Tiny fork,
-  Go fixture and Perl interpreter for all runs.
+  Go fixture and Perl interpreter for all runs. Each ratio is elapsed
+  time divided by the IO::Socket::SSL median for the same case.
 * `memory` retains the requested number of independent keys after 16 seals
   each. Compare peak RSS with zero keys in a fresh process. Use
   `/usr/bin/time -v` on Linux.
 * The checker compares seal and open with Node.js. `random` varies keys,
   input lengths and associated data, and checks tamper rejection. `all`
   covers every permitted data length under one AES-128 key.
+
+The `download`, `ktls` and `workers` modes use HTTP::Tiny's `get` by
+default. Add `--file` to stream the response through `mirror`. The timer
+includes file creation, writing, close and rename. It excludes reading
+the file back, comparing all 10,485,760 bytes and deleting the file.
+No fsync is requested. A fresh destination prevents conditional requests.
+The new-connection sample includes TCP setup, a full TLS 1.3 handshake
+and certificate verification. Reuse is checked using the server's
+connection ID. Both clients use the same ephemeral CA and IPv4 loopback.
+
+For a guest without Go, build the server for the guest on the host and
+copy it alongside the checkout. Pass `--fixture ./fixture` to any HTTPS
+mode. Change `GOARCH` to `arm64` as needed.
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o fixture develop/server.go
+```
 
 ### Linux kTLS experiment
 
@@ -139,7 +158,7 @@ does not load kernel modules explicitly. No external FFI module is used.
 
 ```sh
 perl -Ilib -Idevelop/lib develop/check-ktls.pl
-perl -Ilib -Idevelop/lib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl ktls 7
+perl -Ilib -Idevelop/lib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl ktls 9 --file
 ```
 
 Use `check-ktls.pl require` to require successful rekeying or `reject`
@@ -163,6 +182,40 @@ on every failure. The kernel can also hide partial records from user
 space, so the same record counting and idle checks cannot be guaranteed.
 The subclass is excluded from the distribution and never loaded by
 default.
+
+### Unix worker experiment
+
+This checkout-only benchmark uses Perl core modules and Unix processes
+to authenticate and decrypt AES-128-GCM records on multiple CPU cores.
+It runs in a single-threaded process and manages its own child processes.
+Use it only with the loopback fixture. Do not start it from an application
+that already owns keys, sockets, threads or a child-process manager.
+
+```sh
+perl -Ilib -Idevelop/lib develop/check-workers.pl
+perl -Ilib -Idevelop/lib develop/check-worker-stall.pl
+perl -Ilib -Idevelop/lib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl workers 9 both 8 --file
+```
+
+Use `4` or `16` instead of `both` to select one server write size. The
+last argument chooses 1 to 16 workers. The default is eight. The parent
+starts the pool before the fixture and reports startup time separately.
+HTTP timings exclude starting and stopping the pool. Account for CPU
+time and memory across all processes when evaluating these results.
+
+The parent sends each worker the current receive secret over a private
+socket pair. Each job has an explicit sequence number and at most four
+records. The parent reads ahead without blocking, up to 4 MiB and 4,096
+records per batch. It commits authenticated data in order only after
+every job succeeds. A control record, empty payload or authentication
+failure triggers ordered replay through the serial parser. A broken or
+stalled worker invalidates the connection and stops the pool. The stall
+check deliberately takes about five seconds.
+
+The pool handles one active connection at a time. Each worker holds its
+own copy of the receive key and tables. Dropping references on a key
+change or close does not guarantee erasure from process memory. The
+ordinary client never loads this module or forks.
 
 ## Reproduce the integration tests
 
