@@ -5,7 +5,9 @@ use experimental qw(lexical_subs signatures);
 use Test::More;
 use File::Temp qw(tempdir);
 use JSON::PP qw(decode_json);
+use Math::BigInt;
 use MIME::Base64 qw(decode_base64 encode_base64);
+use Perl::Pure::TLS::EC ();
 use Perl::Pure::TLS::X509;
 
 # Go-generated, independently signed certificates. Every negative path
@@ -99,9 +101,90 @@ rejects 'no certificates', qr/peer certificates/, chain => [];
 rejects 'too many certificates', qr/peer certificates/, chain => [($der{leaf}) x 11];
 rejects 'oversized certificate', qr/size/, chain => ['x' x 65537];
 
+# Match the complete encoded SubjectPublicKeyInfo recorded by Go. A
+# blocked key must never become usable through a local trust anchor.
+for my $role (qw(leaf issuer root)) {
+    no warnings 'redefine';
+    local *Perl::Pure::TLS::Distrust::check_spki = sub ($bytes) {
+        die "Blocked $role\n" if $bytes eq $der{"spki-$role"};
+    };
+    my $error = $role eq 'root' ? qr/No supported trust anchors/ : qr/Blocked $role/;
+    rejects "enforce distrust on $role SPKI", $error;
+}
+
+my $both = bundle('both', 'ec-root', 'root');
+{
+    no warnings 'redefine';
+    my $points = 0;
+    local *Perl::Pure::TLS::EC::public_key = sub { ++$points; die "Unexpected EC operation\n" };
+    ok verify(ca => $both), 'RSA chain in a mixed CA bundle';
+    is $points, 0, 'unrelated EC roots need no point validation';
+}
+
+for my $name (qw(pss256 pss384 pss512 pkcs512)) {
+    ok verify(chain => [$der{$name}, $der{issuer}]), "$name certificate signature";
+}
+
+# Modify both copies of the signature AlgorithmIdentifier. These changes
+# invalidate the TBS signature too, so check the precise rejection cause.
+for my $case (
+    ['mask algorithm', '010108300d0609', '010109300d0609', qr/mask generation/],
+    ['MGF digest', '02010500a203', '02020500a203', qr/mask generation/],
+    ['salt length', 'a203020120', 'a20302011f', qr/salt length/],
+    ['missing salt', 'a203020120', 'a303020101', qr/DER tag/],
+    ['unsupported digest', '02010500a11c', '02040500a11c', qr/PSS digest/],
+) {
+    my ($name, $from, $to, $error) = @$case;
+    my $bytes = $der{pss256};
+    ($from, $to) = map { pack 'H*', $_ } ($from, $to);
+    die "Unexpected PSS fixture" unless ($bytes =~ s/\Q$from\E/$to/g) == 2;
+    rejects "invalid RSA-PSS $name", $error, chain => [$bytes, $der{issuer}];
+}
+my $different = $der{pss384} =~ s/\xa2\x03\x02\x01\x30/\xa2\x03\x02\x01\x20/r;
+rejects 'inconsistent AlgorithmIdentifiers', qr/Mismatched certificate signature/,
+    chain => [$different, $der{issuer}];
+
+my $p256 = verify(chain => [@der{qw(p256 issuer ec-issuer)}], ca => $both);
+ok $p256, 'P-256 leaf and issuer under P-384 root, bypass same-name RSA issuer';
+my $p384 = verify(chain => [@der{qw(p384 issuer)}]);
+ok $p384, 'P-384 leaf signed by an RSA issuer';
+ok verify(chain => [@der{qw(rsa-by-p256 ec-issuer)}], ca => $both),
+    'RSA leaf with ECDSA P-256/SHA-384 certificate signature';
+ok verify(chain => [$der{'rsa-by-p384'}], ca => $both),
+    'RSA leaf with ECDSA P-384/SHA-256 certificate signature';
+rejects 'EC issuer cannot verify RSA signature', qr/Expected an RSA issuer/,
+    chain => [@der{qw(leaf ec-issuer)}], ca => $both;
+rejects 'RSA issuer cannot verify EC signature', qr/Expected an ECDSA issuer/,
+    chain => [@der{qw(p256 issuer)}], ca => $both;
+my $corrupt = $der{p256};
+substr($corrupt, -1) = chr(ord(substr($corrupt, -1)) ^ 1);
+rejects 'invalid ECDSA certificate signature', qr/ECDSA signature|DER integer/,
+    chain => [$corrupt, $der{'ec-issuer'}], ca => $both;
+my $unknown = $der{p256} =~ s/\x2a\x86\x48\xce\x3d\x03\x01\x07/\x2a\x86\x48\xce\x3d\x03\x01\x06/r;
+rejects 'unsupported EC named curve', qr/Unsupported EC named curve/,
+    chain => [$unknown, $der{'ec-issuer'}], ca => $both;
+my $hybrid = $der{p256} =~ s/\x03\x42\x00\x04/\x03\x42\x00\x06/r;
+rejects 'hybrid EC point', qr/uncompressed EC public key/,
+    chain => [$hybrid, $der{'ec-issuer'}], ca => $both;
+my $pss_key = $der{leaf} =~ s/\xf7\x0d\x01\x01\x01\x05\x00/\xf7\x0d\x01\x01\x0a\x05\x00/r;
+rejects 'PSS-restricted key cannot be used as rsaEncryption', qr/public key algorithm/,
+    chain => [$pss_key, $der{issuer}];
+my $rsa_algorithm = pack 'H*', '300d06092a864886f70d01010b0500';
+my $ecdsa_extra = pack 'H*', '300d06082a8648ce3d040302020100';
+my $parameters = $der{leaf} =~ s/\Q$rsa_algorithm\E/$ecdsa_extra/gr;
+rejects 'ECDSA AlgorithmIdentifier with extra parameters', qr/Trailing DER/,
+    chain => [$parameters, $der{'ec-issuer'}], ca => $both;
+
 my $message = "CertificateVerify\x00test";
 ok Perl::Pure::TLS::X509::verify_signature($leaf, $message, $der{salt32}),
     'Go RSA-PSS signature with SHA-256, MGF1-SHA256 and 32 bytes of salt';
+for my $method (qw(accuracy precision)) {
+    local ($Math::BigInt::accuracy, $Math::BigInt::precision);
+    Math::BigInt->$method(3);
+    ok Perl::Pure::TLS::X509::verify_signature(verify(), $message, $der{salt32}),
+        "RSA verification ignores application $method";
+    is(Math::BigInt->$method(), 3, "preserve application $method");
+}
 for my $case (
     ['wrong message', $message . '!', $der{salt32}],
     ['short salt', $message, $der{salt31}],
@@ -115,6 +198,30 @@ for my $case (
     my ($name, $text, $signature) = @$case;
     eval { Perl::Pure::TLS::X509::verify_signature($leaf, $text, $signature) };
     like $@, qr/RSA/, "reject RSA-PSS $name";
+}
+
+for my $case (
+    [$p256, 0x0403, 'sig-p256'],
+    [$p384, 0x0503, 'sig-p384'],
+    [$leaf, 0x0805, 'salt48'],
+    [$leaf, 0x0806, 'salt64'],
+) {
+    my ($cert, $scheme, $id) = @$case;
+    ok Perl::Pure::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme),
+        "authenticate CertificateVerify $id";
+    eval { Perl::Pure::TLS::X509::verify_signature($cert, 'wrong', $der{$id}, $scheme) };
+    like $@, qr/signature/, "invalid message for $id";
+}
+for my $case (
+    [$p256, 0x0503, 'sig-p256'], [$p384, 0x0403, 'sig-p384'],
+    [$p256, 0x0804, 'salt32'], [$leaf, 0x0403, 'sig-p256'],
+    [$leaf, 0x0401, 'salt32'], [$leaf, 0x0809, 'salt32'],
+    [$leaf, 0x0805, 'salt47'], [$leaf, 0x0805, 'salt49'],
+    [$leaf, 0x0806, 'salt63'], [$leaf, 0x0806, 'salt65'],
+) {
+    my ($cert, $scheme, $id) = @$case;
+    eval { Perl::Pure::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme) };
+    like $@, qr/CertificateVerify|RSA-PSS/, sprintf("reject %s for scheme 0x%04x", $id, $scheme);
 }
 
 done_testing;

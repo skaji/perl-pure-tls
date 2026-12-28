@@ -7,14 +7,104 @@ package Perl::Pure::TLS::X509;
 use MIME::Base64 qw(decode_base64 encode_base64);
 use Time::Local qw(timegm);
 use Perl::Pure::TLS::DER;
+use Perl::Pure::TLS::Distrust ();
 use Perl::Pure::TLS::PKIX;
 use Perl::Pure::TLS::RSA;
 
-# Full DER AlgorithmIdentifiers including the NULL parameter.
-my %signature_hash = (
-    pack('H*', '300d06092a864886f70d01010b0500') => 'sha256',
-    pack('H*', '300d06092a864886f70d01010c0500') => 'sha384',
+# RFC 5480 named curves. Keep the curve distinct from the hash used by
+# the issuer. For example, an RSA CA can issue a P-256 server certificate.
+my %curves = (
+    '2a8648ce3d030107' => ['p256', 65],
+    '2b81040022'       => ['p384', 97],
 );
+
+my sub subject_key ($der) {
+    Perl::Pure::TLS::Distrust::check_spki($der);
+    my $spki = Perl::Pure::TLS::DER->new($der)->sequence;
+    my $algorithm = $spki->sequence;
+    my $oid = $algorithm->oid;
+    my $bytes = $spki->octets;
+    $spki->end;
+    if ($oid eq '2a864886f70d010101') {  # rsaEncryption
+        die "Invalid rsaEncryption parameters\n" unless $algorithm->take(5) eq '';
+        $algorithm->end;
+        return (key_type => 'rsa', key => Perl::Pure::TLS::RSA::public_key($bytes));
+    }
+    die "Unsupported certificate public key algorithm\n" unless $oid eq '2a8648ce3d0201';
+    my $curve = $curves{$algorithm->oid} // die "Unsupported EC named curve\n";
+    $algorithm->end;
+    die "Expected an uncompressed EC public key\n"
+        unless length($bytes) == $curve->[1] && ord($bytes) == 4;
+    return (key_type => $curve->[0], point => $bytes);
+}
+
+# Validate points before use, avoiding EC arithmetic for unrelated roots.
+my sub ec_key ($cert) {
+    require Perl::Pure::TLS::EC;
+    return $cert->{key} //= Perl::Pure::TLS::EC::public_key($cert->{key_type}, $cert->{point});
+}
+
+# RFC 4055 permits absent or NULL parameters for SHA-2 identifiers.
+my sub null_or_absent ($reader) {
+    die "Invalid signature algorithm parameters\n" if $reader->more && $reader->take(5) ne '';
+    $reader->end;
+}
+
+my %pss_hash = (
+    '608648016503040201' => ['sha256', 32],
+    '608648016503040202' => ['sha384', 48],
+    '608648016503040203' => ['sha512', 64],
+);
+
+my sub digest_identifier ($reader) {
+    my $algorithm = $reader->sequence;
+    $reader->end;
+    my $profile = $pss_hash{$algorithm->oid} // die "Unsupported RSA-PSS digest\n";
+    null_or_absent($algorithm);
+    return $profile;
+}
+
+my sub pss_parameters ($params) {
+    # The defaults (SHA-1, MGF1-SHA1 and a 20-byte salt) are outside
+    # our profile. The default trailerField of 1 must be absent in DER.
+    my ($hash, $size) = @{digest_identifier($params->sequence(0xa0))};
+    my $explicit = $params->sequence(0xa1);
+    my $mgf = $explicit->sequence;
+    $explicit->end;
+    die "Invalid RSA-PSS mask generation algorithm\n"
+        unless $mgf->oid eq '2a864886f70d010108' && digest_identifier($mgf)->[0] eq $hash;
+    my $salt = $params->sequence(0xa2);
+    die "Invalid RSA-PSS salt length\n" unless $salt->number == $size;
+    $salt->end;
+    $params->end;
+    return $hash;
+}
+
+my %certificate_signatures = (
+    '2a864886f70d01010b' => ['pkcs1', 'sha256'],
+    '2a864886f70d01010c' => ['pkcs1', 'sha384'],
+    '2a864886f70d01010d' => ['pkcs1', 'sha512'],
+    '2a8648ce3d040302'   => ['ecdsa', 'sha256'],
+    '2a8648ce3d040303'   => ['ecdsa', 'sha384'],
+);
+
+my sub certificate_algorithm ($bytes) {
+    my $algorithm = Perl::Pure::TLS::DER->new($bytes);
+    my $oid = $algorithm->oid;
+    if ($oid eq '2a864886f70d01010a') {  # RSASSA-PSS
+        my $hash = pss_parameters($algorithm->sequence);
+        $algorithm->end;
+        return ('pss', $hash);
+    }
+    my $profile = $certificate_signatures{$oid} // die "Unsupported certificate signature algorithm\n";
+    # ECDSA-with-SHA2 identifiers have no parameters (RFC 5758).
+    if ($profile->[0] eq 'pkcs1') {
+        null_or_absent($algorithm);
+    } else {
+        $algorithm->end;
+    }
+    return @$profile;
+}
 
 my sub date ($validity) {
     my $tag = $validity->peek;
@@ -120,7 +210,7 @@ my sub certificate ($bytes) {
     my $body = $outer->sequence;
     $outer->end;
     my $signed = $body->take(0x30, 1);
-    my $algorithm = $body->take(0x30, 1);
+    my $algorithm = $body->take(0x30);
     my $signature = $body->octets;
     $body->end;
 
@@ -129,7 +219,7 @@ my sub certificate ($bytes) {
     die "Only X.509 v3 certificates are supported\n" unless $version->number == 2;
     $version->end;
     die "Invalid certificate serial number\n" if $tbs->unsigned(20) eq "\0";
-    die "Mismatched certificate signature algorithms\n" unless $algorithm eq $tbs->take(0x30, 1);
+    die "Mismatched certificate signature algorithms\n" unless $algorithm eq $tbs->take(0x30);
     my $issuer = name($tbs);
     die "Empty issuer name\n" unless length $issuer;
     my $validity = $tbs->sequence;
@@ -137,11 +227,11 @@ my sub certificate ($bytes) {
     my $to = date($validity);
     $validity->end;
     my $subject = name($tbs);
-    my $key = Perl::Pure::TLS::RSA::public_key($tbs->sequence);
     my $cert = {
-        issuer => $issuer, subject => $subject, key => $key,
+        issuer => $issuer, subject => $subject,
+        subject_key($tbs->take(0x30, 1)),
         from => $from, to => $to, signed => $signed,
-        hash => $signature_hash{$algorithm}, signature => $signature,
+        algorithm => $algorithm, signature => $signature,
         names => [],
     };
     # This profile does not support issuerUniqueID or subjectUniqueID.
@@ -204,20 +294,32 @@ my sub check_issuer ($issuer, $below, $state) {
         if defined($issuer->{path_len}) && $issuer->{path_len} < $intermediates;
 }
 
+my sub verify_issuer_signature ($issuer, $method, $hash, $message, $signature) {
+    if ($method eq 'ecdsa') {
+        die "Expected an ECDSA issuer key\n" if $issuer->{key_type} eq 'rsa';
+        return Perl::Pure::TLS::EC::verify(ec_key($issuer), $hash, $message, $signature);
+    }
+    die "Expected an RSA issuer key\n" unless $issuer->{key_type} eq 'rsa';
+    return Perl::Pure::TLS::RSA::verify_pss($issuer->{key}, $hash, $message, $signature)
+        if $method eq 'pss';
+    return Perl::Pure::TLS::RSA::verify_pkcs1($issuer->{key}, $hash, $message, $signature)
+        if $method eq 'pkcs1';
+    die "Unsupported certificate signature algorithm\n";
+}
+
 # Try local anchors before cross-signed or unordered intermediates. Never
 # infer trust from a peer's self-signature, CA bit or distinguished name.
 sub _build_path ($path, $state) {
     my $child = $path->[-1];
-    die "Unsupported certificate signature algorithm\n" unless $child->{hash};
+    my ($method, $hash) = certificate_algorithm($child->{algorithm});
     my $error = "Untrusted certificate or missing intermediate\n";
     for my $issuer (@{$state->{issuers}{$child->{issuer}} // []}) {
         next if grep { $_ == $issuer } @$path;
         die "Too many certificate path attempts\n" if --$state->{attempts} < 0;
         my $valid = eval {
             check_issuer($issuer, $path, $state);
-            Perl::Pure::TLS::RSA::verify_pkcs1(
-                $issuer->{key}, $child->{hash}, $child->{signed}, $child->{signature},
-            );
+            verify_issuer_signature($issuer, $method, $hash, $child->{signed}, $child->{signature})
+                or die "Invalid certificate signature\n";
             _build_path([@$path, $issuer], $state) unless $issuer->{anchor};
             1;
         };
@@ -243,11 +345,27 @@ sub verify_chain ($chain, $hostname, $ca_file, $epoch) {
     _build_path([$leaf], {
         now => $epoch, issuers => $issuers, comparisons => 100000, attempts => 32,
     });
+    ec_key($leaf) unless $leaf->{key_type} eq 'rsa';
     return $leaf;
 }
 
-sub verify_signature ($leaf, $message, $signature) {
-    return Perl::Pure::TLS::RSA::verify_pss($leaf->{key}, $message, $signature);
+# Unlike X.509, TLS 1.3 binds each ECDSA signature scheme to one curve
+# and forbids PKCS#1 v1.5 signatures in CertificateVerify.
+my %tls_signatures = (
+    0x0403 => ['p256', 'sha256'],
+    0x0503 => ['p384', 'sha384'],
+    0x0804 => ['rsa', 'sha256'],
+    0x0805 => ['rsa', 'sha384'],
+    0x0806 => ['rsa', 'sha512'],
+);
+
+sub verify_signature ($leaf, $message, $signature, $scheme = 0x0804) {
+    my $profile = $tls_signatures{$scheme} // die "Unsupported CertificateVerify scheme\n";
+    my ($key_type, $hash) = @$profile;
+    die "CertificateVerify key type mismatch\n" unless $leaf->{key_type} eq $key_type;
+    return Perl::Pure::TLS::RSA::verify_pss($leaf->{key}, $hash, $message, $signature)
+        if $key_type eq 'rsa';
+    return Perl::Pure::TLS::EC::verify($leaf->{key}, $hash, $message, $signature);
 }
 
 1;
