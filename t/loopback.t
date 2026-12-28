@@ -88,6 +88,7 @@ my %failure = (
     'missing-intermediate' => qr/intermediate|issuer|trust/i,
     'bad-signature' => qr/signature/i,
     'wrong-key' => qr/RSA|CertificateVerify/i,
+    'wrong-ec-key' => qr/ECDSA|CertificateVerify/i,
 );
 for my $case (sort keys %failure) {
     my $socket = socket_for($case);
@@ -99,6 +100,31 @@ for my $case (sort keys %failure) {
     close $socket;
 }
 is $server->requests, 2, 'no HTTP requests reached an unauthenticated server';
+
+# Go does not expose a TLS 1.3 server cipher list. Restrict the offer in
+# this test only, then check the negotiated suite at both endpoints.
+for my $case (
+    ['ecdsa-p256', 0x1301, 'TLS_AES_128_GCM_SHA256'],
+    ['ecdsa-p384', 0x1303, 'TLS_CHACHA20_POLY1305_SHA256'],
+    ['retry-p256', 0x1302, 'TLS_AES_256_GCM_SHA384'],
+    ['pss-sha512', 0x1303, 'TLS_CHACHA20_POLY1305_SHA256'],
+) {
+    my ($name, $id, $expected) = @$case;
+    no warnings 'redefine';
+    local *Perl::Pure::TLS::Wire::offered_suites = sub () { return $id };
+    my $socket = socket_for($name);
+    my $client = handshake($socket);
+    is $client->cipher_suite, $expected, "$name negotiated $expected";
+    is $client->{client}{group}, $name eq 'retry-p256' ? 23 : 29, "$name selected the expected group";
+    $client->write("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    my $response = '';
+    while (length(my $chunk = $client->read(4096))) {
+        $response .= $chunk;
+    }
+    like $response, qr{\AHTTP/1\.1 200 OK\r\n}, "$name completed a verified request";
+    like $response, qr/\r\nX-Cipher-Suite: \Q$expected\E\r\n/i, "$name server used $expected";
+    close $socket;
+}
 
 my $nonblocking = socket_for('valid');
 $nonblocking->blocking(0);

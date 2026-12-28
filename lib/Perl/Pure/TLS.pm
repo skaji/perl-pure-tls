@@ -38,6 +38,7 @@ sub timeout ($self, $seconds) {
 }
 
 sub version ($self) { return 'TLSv1.3' }
+sub cipher_suite ($self) { return $self->{cipher_suite} }
 sub pending ($self) { return $self->{failed} ? 0 : $self->{client}->pending }
 sub eof ($self)     { return !$self->{failed} && !$self->pending && $self->{client}->eof }
 
@@ -137,6 +138,7 @@ sub connect ($class, %options) {
             receive($self);
             die "TLS server closed during handshake" if $self->{client}->eof;
         }
+        $self->{cipher_suite} = $self->{client}{suite}{name};
     });
     return $self;
 }
@@ -249,6 +251,11 @@ The client handles peer KeyUpdate messages and discards session tickets.
 =head2 version
 
 Returns C<TLSv1.3> after a successful handshake.
+
+=head2 cipher_suite
+
+Returns the negotiated TLS 1.3 cipher suite name, such as
+C<TLS_AES_256_GCM_SHA384>.
 
 =head2 reusable
 

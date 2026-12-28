@@ -25,6 +25,7 @@ my @verified;
     no warnings 'redefine';
     local *Perl::Pure::TLS::connect = sub ($class, %args) {
         my $tls = $connect->($class, %args);
+        diag "$args{hostname} negotiated " . $tls->cipher_suite;
         push @verified, [$args{hostname}, $tls->version];
         return $tls;
     };

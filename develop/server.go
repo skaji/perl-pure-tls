@@ -6,6 +6,9 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -37,8 +40,14 @@ func key() *rsa.PrivateKey {
 	return k
 }
 
-func issue(template, parent *x509.Certificate, subject, signer *rsa.PrivateKey) *x509.Certificate {
-	der, err := x509.CreateCertificate(rand.Reader, template, parent, &subject.PublicKey, signer)
+func ecKey(curve elliptic.Curve) *ecdsa.PrivateKey {
+	k, err := ecdsa.GenerateKey(curve, rand.Reader)
+	check(err)
+	return k
+}
+
+func issue(template, parent *x509.Certificate, subject, signer crypto.Signer) *x509.Certificate {
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, subject.Public(), signer)
 	check(err)
 	cert, err := x509.ParseCertificate(der)
 	check(err)
@@ -111,8 +120,48 @@ func certificates(caFile string) map[string]tls.Certificate {
 	// A valid chain paired with a different key fails at CertificateVerify.
 	wrongKey := chain(valid, issuer.Raw)
 	wrongKey.PrivateKey = otherKey
+
+	// A P-384 intermediate signed with RSA-PSS issues both EC leaf types.
+	// Its signature hash is independent of the leaf and the cipher suite.
+	ecCAKey := ecKey(elliptic.P384())
+	ecCA := &x509.Certificate{
+		SerialNumber:          big.NewInt(7),
+		Subject:               pkix.Name{CommonName: "Loopback EC Intermediate"},
+		NotBefore:             root.NotBefore,
+		NotAfter:              root.NotAfter,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign,
+		MaxPathLenZero:        true,
+		SignatureAlgorithm:    x509.SHA384WithRSAPSS,
+	}
+	ecCA = issue(ecCA, root, ecCAKey, rootKey)
+	ecLeaf := func(serial int64, curve elliptic.Curve) tls.Certificate {
+		private := ecKey(curve)
+		template := &x509.Certificate{
+			SerialNumber: big.NewInt(serial),
+			NotBefore:    root.NotBefore,
+			NotAfter:     root.NotAfter,
+			DNSNames:     []string{"localhost"},
+			KeyUsage:     x509.KeyUsageDigitalSignature,
+			ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		}
+		cert := issue(template, ecCA, private, ecCAKey)
+		return tls.Certificate{Certificate: [][]byte{cert.Raw, ecCA.Raw}, PrivateKey: private}
+	}
+	p256 := ecLeaf(8, elliptic.P256())
+	p384 := ecLeaf(9, elliptic.P384())
+	wrongEC := p256
+	wrongEC.PrivateKey = ecKey(elliptic.P256())
+	pss := chain(valid, issuer.Raw)
+	pss.SupportedSignatureAlgorithms = []tls.SignatureScheme{tls.PSSWithSHA512}
 	return map[string]tls.Certificate{
 		"valid":                chain(valid, issuer.Raw),
+		"ecdsa-p256":           p256,
+		"ecdsa-p384":           p384,
+		"retry-p256":           p256,
+		"pss-sha512":           pss,
+		"wrong-ec-key":         wrongEC,
 		"expired":              chain(expired, issuer.Raw),
 		"wrong-host":           chain(wrong, issuer.Raw),
 		"untrusted":            chain(valid, otherIssuer.Raw, other.Raw),
@@ -137,6 +186,7 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-ALPN", r.TLS.NegotiatedProtocol)
+	w.Header().Set("X-Cipher-Suite", tls.CipherSuiteName(r.TLS.CipherSuite))
 	switch r.URL.Path {
 	case "/redirect":
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -188,12 +238,12 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "TLSv1.3 %s %d\n", r.TLS.ServerName, r.Context().Value(connectionID{}))
 }
 
-func (f *fixture) serve(listener net.Listener, cert tls.Certificate) {
+func (f *fixture) serve(listener net.Listener, cert tls.Certificate, group tls.CurveID) {
 	config := &tls.Config{
 		Certificates:     []tls.Certificate{cert},
 		MinVersion:       tls.VersionTLS13,
 		MaxVersion:       tls.VersionTLS13,
-		CurvePreferences: []tls.CurveID{tls.X25519},
+		CurvePreferences: []tls.CurveID{group},
 		NextProtos:       []string{"http/1.1"},
 	}
 	server := &http.Server{
@@ -257,7 +307,11 @@ func main() {
 	server := &http.Server{Handler: http.HandlerFunc(f.tunnel), ReadHeaderTimeout: 10 * time.Second}
 	go func() { check(server.Serve(proxy)) }()
 	for name, listener := range listeners {
-		go f.serve(listener, certs[name])
+		group := tls.X25519
+		if name == "retry-p256" {
+			group = tls.CurveP256
+		}
+		go f.serve(listener, certs[name], group)
 	}
 	check(json.NewEncoder(os.Stdout).Encode(f.ports))
 	scanner := bufio.NewScanner(os.Stdin)
