@@ -2,7 +2,8 @@
 
 ## 1. Reproduce the first TLS 1.3 key derivation
 
-Start with SHA-256, HMAC-SHA-256 and HKDF. Test each independently with
+Use Perl 5.24 core `Digest::SHA` for SHA-256 and HMAC-SHA-256. Implement HKDF
+on top of it. Check argument order and raw byte output with
 [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4),
 [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231) and
 [RFC 5869 Appendix A](https://www.rfc-editor.org/rfc/rfc5869#appendix-A).
@@ -25,7 +26,7 @@ before a socket or public-key implementation is needed.
   and application data. Test AES and GCM independently against NIST vectors.
   ChaCha20-Poly1305 ([RFC 8439](https://www.rfc-editor.org/rfc/rfc8439))
   is a viable alternative for a first live connection. It needs a different
-  record fixture. Compare performance before committing to both.
+  record fixture. Choose based on interoperability needs.
 * Keep separate read and write keys and sequence numbers. Reset counters on
   key changes. Reject bad tags before releasing any plaintext. Test corrupted
   records, truncated input, length limits and out-of-order messages.
@@ -73,7 +74,7 @@ failed check to reach a live milestone.
 
 ## 5. Integrate with HTTP::Tiny
 
-First run a loopback HTTPS fixture with a test CA and an independent server.
+First run a loopback HTTPS fixture with a test CA and a Go `net/http` server.
 Then work on a separate branch in the HTTP-Tiny checkout.
 
 * Make backend selection explicit and preserve the existing default. Update
@@ -89,7 +90,7 @@ Then work on a separate branch in the HTTP-Tiny checkout.
 * Run both test suites. In an opt-in network test, confirm the chosen backend
   completed TLS 1.3, validated the intended host and returned a parsed HTTP
   response for each target. Guard against silent fallback to another backend.
-  Record handshake time and sustained transfer rate separately.
+  Optional benchmarks should separate handshake time from transfer rate.
 
 ## Later work
 

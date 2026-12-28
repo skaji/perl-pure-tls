@@ -14,11 +14,19 @@ in English. The source archive excludes `develop/`.
 
 ## Scope of pure Perl
 
-Implement the TLS protocol, cryptographic primitives and X.509 verification
-in Perl. The initial goal excludes runtime dependencies on OpenSSL, XS crypto
-modules and subprocesses. A core module can also use native code internally.
-Check the actual backend before selecting a hash or big integer implementation.
-OpenSSL is useful as an independent test peer.
+The TLS client must run with only the modules shipped with Perl 5.24.
+Core modules may use XS. Use the APIs available in the bundled versions.
+For example, use `Digest::SHA` for hashing and HMAC, `Math::BigInt` for
+integer arithmetic, `MIME::Base64` for PEM decoding and `Socket` for networking.
+Do not require optional accelerators, custom XS, external commands or a
+separately installed TLS library at runtime.
+
+Test dependencies are unrestricted. Keep them separate from runtime
+prerequisites. A loopback HTTPS server written in Go and OpenSSL probes can
+provide independent interoperability checks.
+
+Prioritize correctness, verification and working HTTP requests. There are no
+latency or throughput targets. Use measurements to guide later optimization.
 
 Keep four things outside the protocol engine.
 
@@ -59,6 +67,36 @@ Perl files and `prove -lr t` (or `prove -lr t xt` when present). Keep ordinary
 tests offline. Check Perl 5.24 and a recent Perl, including integer width and
 byte-string behavior. The local macOS checkout and Ubuntu dev-container are
 available for cross-platform checks.
+
+## Development workflow and permissions
+
+These permissions apply to this project and its HTTP::Tiny integration.
+
+* Create a branch per feature, commit focused changes in English and include
+  the trailer `Co-authored-by: Codex <267193182+codex@users.noreply.github.com>`.
+  After tests pass, merge into the default branch and push. Branches, pushes,
+  pull requests and merges are authorized for `skaji/perl-pure-tls` and the
+  `skaji/HTTP-Tiny` fork.
+* Verify the push URL before publishing. The local HTTP-Tiny checkout lives
+  under `Perl-Toolchain-Gang/`, but its fork remote is named `skaji` and the
+  current branch is `master`. Keep all GitHub operations for HTTP-Tiny within
+  the fork. Do not open upstream pull requests or publish CPAN releases.
+* On macOS use tinyenv Perl 5.24 and 5.44. Installing CPAN modules with
+  `cpanm -nq` or `cpm -g` is allowed for tinyenv Perls under `/Users/skaji`.
+  Check the interpreter and install destination first. Never install into
+  the system Perl or outside that home directory on the host. Ask before
+  installing anything with Homebrew.
+* Use the disposable Apple container `dev-container` for Linux checks or
+  experiments that might disturb the host. Package installation and system
+  changes inside the container are authorized. Run commands as follows.
+
+  ```sh
+  container exec --user skaji --workdir /home/skaji --env USER=skaji dev-container zsh -lc 'perl -V'
+  ```
+
+At each milestone, update the roadmap and log the decisions, test results,
+any benchmarks, remaining limitations and next step in `develop/` so another
+session can resume from the repository.
 
 ## Local reading guide
 

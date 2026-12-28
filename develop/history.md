@@ -77,3 +77,14 @@ for host in github.com google.com www.google.com; do
     done
 done
 ```
+
+## 2026-12-28 — Dependency policy and next step
+
+We agreed that pure Perl means a Perl 5.24 core-only runtime, including core
+XS modules. This supersedes the initial proposal to implement SHA-256 from
+scratch. Tests may use CPAN dependencies and a Go HTTPS server. Performance
+is secondary. The [working agreement](README.md#development-workflow-and-permissions)
+covers installation boundaries, repository permissions and handoffs.
+
+Next, implement HKDF using Digest::SHA and check the RFC 5869 vectors on
+Perl 5.24 and 5.44 before adding TLS-specific labels.
