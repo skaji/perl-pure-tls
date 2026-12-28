@@ -1,19 +1,20 @@
 # Perl::Pure::TLS development notes
 
-The goal is to give [HTTP::Tiny](https://github.com/Perl-Toolchain-Gang/HTTP-Tiny)
-an optional pure Perl TLS 1.3 client. The first end-to-end test is a verified
-HTTP/1.1 GET of `https://github.com/` and `https://google.com/` using that
-client. A redirect counts as a response. Test redirect following separately,
-with a fresh identity check for each new host.
+The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) can make verified
+HTTP/1.1 requests with the experimental Perl TLS 1.3 client. Start with the
+[public example](../README.md#try-it-with-httptiny) or run the offline
+tests below.
 
-The first verified GET works with the [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny).
-See the [quick start](../README.md) and the [roadmap](roadmap.md) for the
-implemented profile and remaining work.
-[Agent workflow](agents.md) explains how the lead coordinates parallel
-implementation, independent tests and integration.
-[Development log](history.md) records the initial discussion, live observations
-and commands for repeating them. Keep future decisions and experiments here
-in English. The source archive excludes `develop/`.
+* The [roadmap](roadmap.md) describes the current implementation.
+  [Remaining work](roadmap.md#remaining-work) lists the next checks, open
+  design questions and features we chose to defer.
+* The [development log](history.md) records past decisions, measurements
+  and test environments. Each entry describes the code at that milestone.
+* The [agent workflow](agents.md) covers parallel implementation,
+  independent tests and integration.
+
+Use a Git checkout for development. The distribution archive excludes
+`develop/`, `eg/` and `xt/`.
 
 ## Scope of pure Perl
 
@@ -50,12 +51,13 @@ system bundle paths on Unix.
 
 ## Reproduce the integration tests
 
-Run from the checkout, adjusting the sibling path if needed.
+Run from the perl-pure-tls checkout after following the quick start. Set
+`http` to the fork's actual location if it differs. On the development Mac
+it is `../../Perl-Toolchain-Gang/HTTP-Tiny`.
 
 ```sh
-http=../../Perl-Toolchain-Gang/HTTP-Tiny
+http=../HTTP-Tiny
 prove -I"$http/lib" -lr t xt
-PURE_TLS_LIVE=1 prove -I"$http/lib" -lv xt/live.t
 tls=$PWD
 (cd "$http" && prove -I"$tls/lib" -lr t)
 ```
@@ -68,14 +70,41 @@ X25519 vector. Published vectors and the signed X.509 fixtures run without
 Go. Regenerate the latter with `go run t/x509/generate.go` only when
 changing the fixtures. The keys are freshly generated each time.
 
-For native Windows, use the [PowerShell example](../README.md#try-it-with-httptiny)
-or select the `windows_live` input in the CI workflow. The latter removes
-`SSL_CERT_FILE` for the live step so it also exercises the Strawberry Perl
-bundle. Pushes and pull requests run local checks only.
+Check the TAP output for skips. A stock HTTP::Tiny skips the adapter tests.
+The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0)
+declares Perl::Pure::TLS as a prerequisite. The backend still needs to be
+selected explicitly at runtime. CI tests the two checkouts together. When
+updating the fork revision in `.github/workflows/ci.yaml`, keep the Linux
+and Windows pins in sync.
 
-The live test deliberately ignores proxies and verifies both the backend
-and the server identity. It checks the first HTTP response separately from
-following Google's redirect. Site results can change.
+### Opt-in public HTTPS checks
+
+Only run these checks when requests to GitHub and Google are appropriate.
+The live test deliberately ignores proxies and confirms which backend
+handled each connection. It accepts a redirect as the first response.
+A separate request follows Google's redirect and checks that the client
+authenticated the hostname of every hop.
+
+```sh
+PURE_TLS_LIVE=1 prove -I"$http/lib" -lv xt/live.t
+```
+
+The PowerShell equivalent restores the previous environment setting.
+
+```powershell
+$previous = $env:PURE_TLS_LIVE
+try {
+    $env:PURE_TLS_LIVE = '1'
+    prove -I../HTTP-Tiny/lib -lv xt/live.t
+} finally {
+    $env:PURE_TLS_LIVE = $previous
+}
+```
+
+Selecting `windows_live` in the CI workflow also runs `eg/get.pl` on both
+Strawberry Perl versions. It clears `SSL_CERT_FILE` for the live step to
+exercise each distribution's own CA bundle. Pushes and pull requests run
+offline tests only.
 
 ## Security expectations
 

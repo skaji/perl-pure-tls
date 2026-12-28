@@ -1,5 +1,8 @@
 # Development log
 
+These entries are chronological. For the current status and next steps,
+see the [roadmap](roadmap.md#remaining-work).
+
 ## 2026-12-28 — Initial design and interoperability checks
 
 ### Why start with TLS 1.3?
@@ -302,3 +305,44 @@ The tests contain only the public SPKIs. See the
 The list requires software updates. General revocation, platform trust
 policies and client credentials remain out of scope for this milestone.
 TLS 1.2 is excluded by design.
+
+## 2026-12-28 — Public checkout and Perl 5.24 compatibility
+
+The repository is public. The [quick start](../README.md#try-it-with-httptiny)
+uses two Git checkouts and `eg/get.pl` on Unix and Windows. The example
+checks for the fork's `SSL_backend` accessor before starting a request.
+The [HTTP::Tiny metadata change](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0)
+adds Perl::Pure::TLS to the prerequisites. The default backend remains
+IO::Socket::SSL. Both integration jobs now use the revision with metadata.
+
+The switch to postfix dereferencing covered eight modules and eleven test
+files, including array and hash slices, scalar references and array bounds.
+The API, wire format and runtime prerequisites are unchanged.
+
+| macOS | TLS and adapter with `EXTENDED_TESTING=1` | HTTP::Tiny | Public HTTPS |
+| --- | ---: | ---: | ---: |
+| Perl 5.24.4 | 796 | 542 | 11 |
+| Perl 5.44.0 | 800 | 544 | 11 |
+
+The 5.24.4 installation skipped comparisons requiring IO::Socket::SSL.
+On both versions the example received 200 from GitHub and 301 from Google.
+It stopped with the stock HTTP::Tiny or an unreadable configured CA file.
+With Perl 5.44.0, builds from the two Git archives passed 685 TLS checks
+without the Go fixture and 544 HTTP::Tiny checks. Both Perls ran the
+example against the built modules without a system installation.
+
+### Decisions to carry forward
+
+* A local ClientHello comparison confirmed the offer order in
+  `CipherSuite.pm`. It matches the client order used by
+  [Go](https://go.dev/src/crypto/tls/defaults.go#L121) and
+  [BoringSSL](https://github.com/google/boringssl/blob/main/ssl/ssl_cipher.cc#L1195-L1229)
+  without AES hardware acceleration. IO::Socket::SSL 2.099 with OpenSSL
+  4.1.1 offered AES-256-GCM, ChaCha20-Poly1305 and AES-128-GCM.
+* The same IO::Socket::SSL client requested OCSP stapling. Our client
+  omits `status_request`. The built-in distrust list matched all eight
+  SPKI digests from Go 1.27.5. It needs review when new incidents occur.
+  The [revocation notes](roadmap.md#trust-and-revocation) describe the
+  limits of this approach.
+* The next practical step is to check what a peer observes on local
+  handshake failures. See [next review and tests](roadmap.md#next-review-and-tests).

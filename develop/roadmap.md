@@ -1,6 +1,6 @@
 # TLS 1.3 client milestones
 
-The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/0fec9bb33c16118c427fbcfa09380ae2cdf5ad0f)
+The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0)
 can use the client for verified HTTP/1.1 requests. The client implements
 the mandatory and recommended algorithms in
 [RFC 9846 §9.1](https://www.rfc-editor.org/rfc/rfc9846.html#section-9.1)
@@ -59,15 +59,81 @@ meaning. Use the instance method to check the selected backend.
 
 ## Remaining work
 
-1. Review the protocol engine, certificate profile and cryptographic code
-   independently before considering production use. Review timing behavior,
-   resource bounds and timeouts. Send appropriate fatal alerts on local errors.
-2. Evaluate revocation data distribution, platform trust policies and
-   additional X.509 profiles. Keep the built-in list of distrusted keys
-   current and document the evidence for any changes.
-3. Consider additional signature schemes and session resumption separately.
-   TLS 1.2 is out of scope. There are no client credentials, 0-RTT, server
-   mode or HTTP/2 support.
+### Next review and tests
+
+1. **Local failures and alerts.** `Client::feed` currently discards queued
+   output and invalidates the engine on error. The socket wrapper reports
+   the error to the caller. Review which failures should also send an
+   [error alert](https://www.rfc-editor.org/rfc/rfc9846.html#section-6.2).
+   Start with a malformed ServerHello and a failed CertificateVerify.
+   Check the alert type and record protection at each handshake stage.
+   Never flush queued HTTP data, answer a fatal alert, reuse the connection
+   or mask the original failure if the alert write fails.
+2. **Certificate validation.** Get an independent review of DER parsing,
+   path selection and name constraints. The implementation matches issuer
+   and subject names by exact DER and supports only a subset of X.509.
+   For a new compatibility case, keep the certificate chain and a fixed
+   verification time. Add a failing case alongside the successful one.
+   Check that a failed handshake sends no HTTP request in `xt/http-tiny.t`.
+3. **Resource limits and portability.** Check the bounds on fragmented
+   messages, candidate paths and name comparisons. The socket deadline
+   covers I/O and cannot interrupt CPU work. Exercise a slow peer and
+   expensive certificate processing separately. The armhf run used 32-bit
+   pointers with 64-bit integers. A Perl with `ivsize=4` remains untested.
+   Check `perl -V:ivsize -V:ptrsize` before drawing conclusions about it.
+4. **Cryptographic review.** Independent review of secret-dependent control
+   flow, memory access and Perl numeric conversions is still needed. Test
+   vectors and successful handshakes establish interoperability. They
+   cannot establish constant-time execution.
+
+### Trust and revocation
+
+Keep the [distrust list](README.md#maintaining-the-distrust-list) current.
+It blocks eight eMudhra public keys even if the issuer changes the serial
+number. Updating a CA bundle and updating this list are separate tasks.
+A certificate revoked for an unrelated reason can still pass validation.
+The client does not inherit browser or operating system distrust policies.
+
+If broader coverage becomes a priority, consider these options in order.
+
+* **OCSP stapling.** The server can supply a signed response during the
+  handshake. [IO::Socket::SSL](https://metacpan.org/dist/IO-Socket-SSL/view/lib/IO/Socket/SSL.pod#SSL_ocsp_mode)
+  requests one by default. Distinguish absent, stale, invalid, unknown
+  and revoked responses. Check the [certificate ID, responder authorization,
+  signature and freshness](https://www.rfc-editor.org/rfc/rfc6960.html#section-3.2).
+  Keep rejecting Must-Staple certificates until enforcement is available.
+* **Caller-supplied CRLs.** Identify who refreshes the files, how to match
+  the issuer and scope, and what happens with missing or stale data. Test
+  a revoked leaf and a revoked intermediate separately.
+
+Defer automatic fetching. It introduces privacy concerns, untrusted URLs,
+latency and a policy decision when the responder is unavailable.
+[Let's Encrypt ended OCSP service](https://letsencrypt.org/2025/08/06/ocsp-service-has-reached-end-of-life)
+and publishes CRLs. [Chrome's CRLSets](https://www.chromium.org/Home/chromium-security/crlsets/)
+and [Firefox's CRLite](https://hacks.mozilla.org/2025/08/crlite-fast-private-and-comprehensive-certificate-revocation-checking-in-firefox/)
+depend on authenticated updates and a freshness policy. This project does
+not operate an update service.
+
+### Deferred features and decisions
+
+* **Cipher order.** Keep ChaCha20-Poly1305 first while the client implements
+  AES in Perl. The [measurements](history.md#interoperability-and-test-coverage)
+  cover one platform and record size. Before reordering, compare encryption
+  and decryption for small HTTP messages and full records on several Perls.
+  A server can choose any suite the client offers.
+* **Session resumption.** HTTP keep-alive already reuses an open connection.
+  Measure the cost of reconnecting to the same origin before caching
+  [session tickets](https://www.rfc-editor.org/rfc/rfc9846.html#section-4.7.1).
+  Scope any cache to the server identity, application protocol and trust
+  settings. Test expiry, changes to the CA bundle or distrust list and
+  fallback to a full handshake. Keep 0-RTT separate because early requests
+  can be replayed.
+* **Ed25519.** Revisit when a real server or certificate chain needs it.
+  Account for both certificate signatures and TLS CertificateVerify,
+  including rejection tests and the Perl 5.24 dependency policy.
+
+TLS 1.2 is excluded by design. Client credentials, server mode and HTTP/2
+are outside the current HTTP/1.1 client scope.
 
 ## References
 
