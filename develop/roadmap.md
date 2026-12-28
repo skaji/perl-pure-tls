@@ -90,10 +90,11 @@ meaning. Use the instance method to check the selected backend.
 ### Record performance
 
 Use the [ChaCha20 benchmarks](README.md#benchmark-chacha20) to track
-block generation, authenticated decryption and loopback downloads
-separately. After inlining the ChaCha20 rounds, the next performance
-experiment is to measure Poly1305 in isolation and compare changes
-against the same 4 KiB records and 10 MiB download.
+block generation, Poly1305, authenticated decryption and loopback
+downloads separately. After the [Poly1305 optimization](history.md#2026-12-28--poly1305),
+ChaCha20 accounted for about 80% of a 10 MiB loopback download on the
+development Mac. Prioritize stream generation in further experiments.
+Check both integer widths when changing record authentication.
 
 ### Trust and revocation
 

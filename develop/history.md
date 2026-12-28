@@ -418,3 +418,72 @@ exercises this boundary.
 
 Authenticated decryption still takes about 207 ms per 256 KiB compared
 with 55 ms for the stream alone. Measure Poly1305 separately next.
+
+## 2026-12-28 — Poly1305
+
+Use five 26-bit limbs on Perls with 64-bit integers. This reduces the
+number of limb products per block from 100 to 25. The implementation
+folds high products into the low limbs, uses a fixed carry sequence and
+packs the tag in four words. The intermediate bounds are documented in
+[ChaCha20Poly1305.pm](../lib/Perl/Pure/TLS/ChaCha20Poly1305.pm).
+The existing 13-bit implementation remains the fallback for 32-bit
+integers. The choice depends on Perl's integer width, not pointer size.
+
+### Performance
+
+Compared 16891c7 (old implementation with the new benchmark) and
+9690533 on macOS arm64 with Perl 5.44.0 and Go 1.27.5. Used the
+[benchmark commands](README.md#benchmark-chacha20) with one warm-up
+and medians of seven samples for the primitives and three for HTTPS.
+
+| Workload | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| Poly1305, 16 bytes | 0.495 MiB/s | 8.058 MiB/s | 16.3x |
+| Poly1305, 64 bytes | 1.062 MiB/s | 14.849 MiB/s | 14.0x |
+| Poly1305, 1 KiB | 1.656 MiB/s | 20.279 MiB/s | 12.2x |
+| Poly1305, 4 KiB | 1.698 MiB/s | 20.893 MiB/s | 12.3x |
+| Poly1305, 16 KiB | 1.712 MiB/s | 21.342 MiB/s | 12.5x |
+| ChaCha20-Poly1305 open, 4 KiB | 1.204 MiB/s | 3.559 MiB/s | 2.96x |
+| 10 MiB HTTPS GET | 8.448 s | 2.866 s | 2.95x |
+
+Both downloads negotiated TLS_CHACHA20_POLY1305_SHA256. The default
+IO::Socket::SSL backend negotiated TLS_AES_128_GCM_SHA256 and took
+13.30 and 13.46 ms, respectively. A five-sample repeat of the optimized
+client gave a median of 2.884 s. A separate instrumented run attributed
+80.4% of the download time to `_crypt` and 17.1% to `_poly1305`.
+
+### Experiments
+
+The 4 KiB microbenchmarks below used 64-bit Perl 5.44.0. Intermediate
+versions ran separately from the comparison above.
+
+* With 13-bit limbs, unpacking four words per block reached 2.00 MiB/s.
+  Expanding the products into scalar expressions reached 3.68 MiB/s.
+  Inlining carries and packing the tag reached 4.91 MiB/s. Keep the
+  smaller fallback to avoid maintaining 100 explicit product terms.
+* A 26-bit version with nested loops reached 6.56 MiB/s. Expanding the
+  products and using integer arithmetic reached 21.21 MiB/s. Unpacking
+  four 32-bit words per block reached 21.95 MiB/s. Combining carries
+  with product sums gave 21.93 MiB/s. Unpacking the whole message into
+  an array gave 20.92 MiB/s.
+* Two 64-bit loads reached 22.69 MiB/s. Four unsigned 32-bit loads keep
+  the input words positive under `use integer` and avoid relying on signed
+  shifts of values with bit 63 set. The test suite also loads this
+  module on Perls without 64-bit integer support.
+
+### Correctness checks
+
+* The [Math::BigInt reference](../t/poly1305.t) covers all final block
+  lengths, maximal clamped coefficients, pad overflow and a carry that
+  leaves the second limb at exactly 2^26 before final reduction.
+* On macOS Perl 5.24.4 and 5.44.0, 10,000 deterministic inputs matched
+  Python integer arithmetic and the old implementation, including a
+  1 MiB message. Another 1,024 cases matched Node.js 26.15.1 for raw
+  ChaCha20 blocks and authenticated encryption. The Perl client opened
+  every record. The same Node.js cases passed on i686 under QEMU.
+* All 144 Poly1305, AEAD and record tests passed on native Linux arm64,
+  i686 Perl 5.40.1 with 32-bit integers under QEMU and threaded macOS
+  Perls 5.24.4 and 5.44.0. The HTTP::Tiny fork passed 43 offline checks
+  on 5.44.0 and 39 on 5.24.4, where the default SSL backend was unavailable.
+* On macOS, `prove -lr t xt` passed 808 tests on each of the 11 stable
+  Perl series from 5.24 through 5.44. Public HTTPS tests stayed disabled.

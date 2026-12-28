@@ -60,9 +60,19 @@ perl -Ilib develop/bench-chacha20.pl all 7
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-chacha20.pl https 3
 ```
 
-For a quick comparison replace `all` with `block`, `crypt` or `open`.
-Each sample processes 256 KiB as individual 64-byte blocks, 4 KiB
-ChaCha20 streams or 4 KiB authenticated records, respectively.
+For a quick comparison replace `all` with one of the following modes.
+Each sample processes 256 KiB.
+
+| Mode | Work per call |
+| --- | --- |
+| `block` | Generate one 64-byte ChaCha20 block |
+| `crypt` | Encrypt a 4 KiB buffer with ChaCha20 |
+| `poly1305` | Authenticate a fixed 16, 64, 1024, 4096 or 16384 byte message, reporting each size separately |
+| `open` | Authenticate and decrypt a 4 KiB record |
+
+Check the reported IV size when comparing results. Poly1305 uses five
+26-bit limbs with 64-bit integers and ten 13-bit limbs with 32-bit
+integers. Both paths run the same [reference tests](../t/poly1305.t).
 
 The separate `https` mode requires the HTTP::Tiny fork, Go and
 IO::Socket::SSL with TLS 1.3. It downloads 10 MiB over a reused loopback
