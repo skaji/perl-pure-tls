@@ -113,11 +113,13 @@ my sub finish_handshake ($self, $body, $before) {
 }
 
 my sub send_key_update ($self) {
-    # RFC 9846 section 4.7.3. Send under the old key, then switch.
-    die "TLS key update limit reached" if ($self->{updates} // 0) >= 2**48 - 1;
+    # RFC 9846 section 4.7.3. At the send limit a peer's request for
+    # a reciprocal update is ignored. A mandatory local rotation fails.
+    return 0 if ($self->{updates} // 0) >= 2**48 - 1;
     $self->{outgoing} .= $self->{writer}->seal(22, message(24, "\0"));
     $self->{writer} = $self->{writer}->update;
     ++$self->{updates};
+    return 1;
 }
 
 my sub key_update ($self, $body) {
@@ -242,7 +244,7 @@ sub feed ($self, $chunk) {
 
 sub write ($self, $bytes) {
     die "TLS connection not writable" unless $self->connected && !$self->{sent_close};
-    send_key_update($self) if $self->{writer}->needs_update;
+    die "TLS key update limit reached" if $self->{writer}->needs_update && !send_key_update($self);
     $self->{outgoing} .= $self->{writer}->seal(23, $bytes);
 }
 

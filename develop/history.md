@@ -252,6 +252,12 @@ constitute an independent security audit.
   nonces motivated the offer order. Servers can still select either AES
   suite. These timings are specific to the local machine and Perl build.
 
+The table records the first integrated run at 05b7fe1. Follow-up review
+added two regression checks for a requested KeyUpdate at the last sending
+epoch. At that limit the receiver still updates its read key and ignores
+the request to rotate the sending key, as specified in
+[RFC 9846 §4.7.3](https://www.rfc-editor.org/rfc/rfc9846.html#section-4.7.3).
+
 | Environment | TLS checks | HTTP::Tiny checks | Live checks |
 | --- | ---: | ---: | ---: |
 | macOS, Perl 5.24.4 | 794 | 542 | 11 |
