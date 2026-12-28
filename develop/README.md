@@ -6,8 +6,9 @@ HTTP/1.1 GET of `https://github.com/` and `https://google.com/` using that
 client. A redirect counts as a response. Test redirect following separately,
 with a fresh identity check for each new host.
 
-The repository currently contains a module skeleton and a load test.
-[Roadmap](roadmap.md) describes the proposed implementation order.
+The first verified GET works with the [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny).
+See the [quick start](../README.md) and the [roadmap](roadmap.md) for the
+implemented profile and remaining work.
 [Agent workflow](agents.md) explains how the lead coordinates parallel
 implementation, independent tests and integration.
 [Development log](history.md) records the initial discussion, live observations
@@ -30,18 +31,43 @@ provide independent interoperability checks.
 Prioritize correctness, verification and working HTTP requests. There are no
 latency or throughput targets. Use measurements to guide later optimization.
 
-Keep four things outside the protocol engine.
+The implementation depends on four external inputs.
 
 | Input | Responsibility |
 | --- | --- |
 | Entropy | Get secure bytes from the OS for ClientHello and ephemeral secrets. On Unix, read exactly the requested length from `/dev/urandom` or fail. Never fall back to Perl's `rand`. |
 | Trust | Accept a caller-supplied PEM bundle of trusted roots. The peer supplies its leaf and usually intermediates. A root sent by the peer gains no trust from being sent. |
 | Time and identity | Supply the current time for validity checks and the original URL hostname for SNI and certificate verification. |
-| Transport | Let the caller own DNS, TCP, timeouts and partial reads and writes. |
+| Transport | The caller owns DNS and TCP. The socket wrapper handles deadlines and partial reads and writes. |
 
 Use controlled randomness and time in offline tests. Keep deterministic inputs
-out of the normal HTTP client path. Decide later how to discover a maintained
-CA bundle and how to obtain entropy on non-Unix systems.
+out of the normal HTTP client path. The socket wrapper checks an explicit
+CA file, then `SSL_CERT_FILE`, then common system bundle paths. Non-Unix
+entropy sources remain open.
+
+## Reproduce the integration tests
+
+Run from the checkout, adjusting the sibling path if needed.
+
+```sh
+http=../../Perl-Toolchain-Gang/HTTP-Tiny
+prove -I"$http/lib" -lr t xt
+PURE_TLS_LIVE=1 prove -I"$http/lib" -lv xt/live.t
+tls=$PWD
+(cd "$http" && prove -I"$tls/lib" -lr t)
+```
+
+The normal suite stays offline. Go 1.18 or later enables the ephemeral
+loopback server in `develop/server.go`. It creates a temporary CA, requires
+TLS 1.3 and uses IPv4 loopback only. The default-backend test also requires
+IO::Socket::SSL with TLS 1.3. Set `EXTENDED_TESTING=1` to run the 1,000-step
+X25519 vector. Published vectors and the signed X.509 fixtures run without
+Go. Regenerate the latter with `go run t/x509/generate.go` only when
+changing the fixtures. The keys are freshly generated each time.
+
+The live test deliberately ignores proxies and verifies both the backend
+and the server identity. It checks the first HTTP response separately from
+following Google's redirect. Site results can change.
 
 ## Security expectations
 

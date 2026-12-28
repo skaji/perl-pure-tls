@@ -1,99 +1,61 @@
-# Roadmap to a verified HTTP::Tiny GET
+# TLS 1.3 client milestones
 
-## 1. Reproduce the first TLS 1.3 key derivation
+The first verified HTTP::Tiny GET is complete. See the [development
+log](history.md) for the test matrix and [working agreement](README.md)
+for development conventions.
 
-Use Perl 5.24 core `Digest::SHA` for SHA-256 and HMAC-SHA-256. Implement HKDF
-on top of it. Check argument order and raw byte output with
-[FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4),
-[RFC 4231](https://www.rfc-editor.org/rfc/rfc4231) and
-[RFC 5869 Appendix A](https://www.rfc-editor.org/rfc/rfc5869#appendix-A).
-Include empty input, binary strings, padding boundaries and incremental updates.
+## Implemented and tested
 
-The first integration test should take ClientHello, ServerHello and the
-published shared secret from [RFC 8448 §3](https://www.rfc-editor.org/rfc/rfc8448#section-3).
-Check the transcript hash, early secret, handshake secret and both handshake
-traffic secrets byte for byte. Hash the encoded handshake messages including
-their headers, excluding the record headers. This tests HKDF-Expand-Label and
-[the key schedule](https://www.rfc-editor.org/rfc/rfc8446#section-7.1)
-before a socket or public-key implementation is needed.
+| Milestone | Implementation | Evidence |
+| --- | --- | --- |
+| SHA-256 key schedule | HKDF and KeySchedule | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869#appendix-A) and [RFC 8448 §3](https://www.rfc-editor.org/rfc/rfc8448#section-3) in `t/hkdf.t` and `t/key-schedule.t` |
+| Key exchange and record protection | X25519, AESGCM and Record | [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), NIST AES and GCM vectors, encrypted records through close_notify in `t/record.t` |
+| Handshake | Client and Wire | Fragmented messages, order, transcript, key changes and fatal failures in `t/client.t` |
+| Server authentication | DER, X509, PKIX and RSA | Independently signed Go fixtures in `t/x509.t`, malformed inputs in `t/x509-der.t` and live loopback rejection before HTTP |
+| Socket I/O and HTTP | Perl::Pure::TLS and the [fork](https://github.com/skaji/HTTP-Tiny/commit/711cb591348ab458fc7eaba95d767787bfbb562a) | `t/loopback.t`, `xt/http-tiny.t`, `xt/default.t` and opt-in `xt/live.t` |
 
-## 2. Exchange encrypted records offline
+## How the client works
 
-* Implement X25519 with [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)
-  vectors. Recompute the shared secret in the previous test and reject an
-  all-zero result.
-* Start with AES-128-GCM to replay the same RFC 8448 trace through Finished
-  and application data. Test AES and GCM independently against NIST vectors.
-  ChaCha20-Poly1305 ([RFC 8439](https://www.rfc-editor.org/rfc/rfc8439))
-  is a viable alternative for a first live connection. It needs a different
-  record fixture. Choose based on interoperability needs.
-* Keep separate read and write keys and sequence numbers. Reset counters on
-  key changes. Reject bad tags before releasing any plaintext. Test corrupted
-  records, truncated input, length limits and out-of-order messages.
+The socket wrapper owns deadlines and transport errors. The caller owns DNS,
+TCP setup and the socket lifetime. The client engine consumes arbitrary chunks
+through `feed` and queues outgoing records for `drain`. It keeps incomplete
+record bytes separate from incomplete handshake messages and authenticated
+plaintext. A failed engine cannot be resumed.
 
-## 3. Drive the handshake without sockets
+The transcript covers encoded handshake messages including their headers.
+Record headers and compatibility ChangeCipherSpec are excluded. CertificateVerify
+and Finished use the transcript up to the preceding message. The client sends
+its Finished under handshake keys. Application traffic secrets use the
+transcript through the server Finished. Each direction gets a new sequence
+number space on every key change. The record limit is 2^24 records per key.
 
-Model a connection as a state machine. The caller feeds arbitrary chunks of
-wire bytes, drains outgoing records and reads authenticated application bytes.
-Distinguish waiting for more data, clean shutdown and fatal errors. Method names
-are open. Test one-byte input, multiple records per read and handshake messages
-split across records.
+The HTTP adapter preserves the TCP socket for readiness and peer information.
+It uses TLS for all request and response bytes, accounts for buffered plaintext
+and avoids pooling half-read records or CONNECT tunnels. Changing the backend
+invalidates a cached handle. The class-level `can_ssl` retains its original
+meaning. Use the instance method to check the selected backend.
 
-Send SNI, TLS 1.3 supported_versions, X25519 key_share and only implemented
-signature schemes. Offer HTTP/1.1 if using ALPN. Process ServerHello,
-EncryptedExtensions, Certificate, CertificateVerify and Finished in order.
-Handle permitted compatibility ChangeCipherSpec records outside the transcript.
-Verify the server identity, transcript signature and Finished before exposing
-the connection to HTTP. Send client Finished under handshake keys.
+## Remaining work
 
-Cover alerts, close_notify, unexpected EOF, post-handshake NewSessionTicket
-without resumption and KeyUpdate. Fail explicitly on unsupported negotiation.
-Track HelloRetryRequest and P-256 key exchange before claiming general
-[RFC 8446 compliance](https://www.rfc-editor.org/rfc/rfc8446#section-9).
+1. Review the protocol engine, certificate profile and cryptographic code
+   independently before considering production use. Add more interoperability
+   traces and tests for certificate restrictions. Send appropriate fatal
+   alerts on local errors. Review denial-of-service bounds and timeouts.
+2. Expand the certificate and key exchange profile with P-256, P-384 and
+   ECDSA verification, then HelloRetryRequest. Check the requirements of
+   [RFC 8446 §9](https://www.rfc-editor.org/rfc/rfc8446#section-9) before
+   claiming broad TLS 1.3 compliance.
+3. Decide how to support revocation, non-Unix entropy, platform trust stores
+   and additional signature schemes. Recheck MetaCPAN before considering
+   TLS 1.2. Keep session resumption, client certificates, server mode and
+   HTTP/2 separate from the initial client.
 
-## 4. Authenticate the server
+## References
 
-The [first measurements](history.md) suggest an RSA-first path for both
-target hosts. Keep three separate checks in the design.
-
-| Check | First implementation |
-| --- | --- |
-| Certificate chain | Bounded DER parsing, PEM roots, RSA PKCS#1 v1.5 with SHA-256 and SHA-384 for the observed issuer signatures |
-| CertificateVerify | RSA-PSS with SHA-256 and the TLS 1.3 server context string |
-| Finished | HMAC over the handshake transcript using the derived finished key |
-
-PKCS#1 v1.5 signature schemes apply only to certificates in TLS 1.3.
-Use [RFC 8017](https://www.rfc-editor.org/rfc/rfc8017) for RSA,
-[RFC 5280 §6](https://www.rfc-editor.org/rfc/rfc5280#section-6) for path
-validation and [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525) for service
-identity. Validate validity periods, CA constraints, path lengths, key usage,
-server authentication, name constraints and DNS subjectAltName matching.
-Reject unsupported critical extensions. Test wrong hosts, expired certificates,
-untrusted roots, invalid signatures and missing intermediates. Do not bypass a
-failed check to reach a live milestone.
-
-## 5. Integrate with HTTP::Tiny
-
-First run a loopback HTTPS fixture with a test CA and a Go `net/http` server.
-Then work on a separate branch in the HTTP-Tiny checkout.
-
-* Make backend selection explicit and preserve the existing default. Update
-  `can_ssl` so the selected backend can run without IO::Socket::SSL or
-  Net::SSLeay. Preserve verification by default and reject unsupported options
-  clearly. Decide on the public API in that repository.
-* `HTTP::Tiny::Handle::start_ssl` handles direct HTTPS and upgrades after
-  CONNECT. Start with direct connections. Keep the underlying socket for
-  readiness checks. Route `read`, `readline` and `write` through a shared
-  adapter, accounting for partial I/O and deadlines.
-* `can_read` must notice buffered plaintext even when the socket is idle.
-  Test `can_reuse`, timeouts, EOF and `close`. Add proxy coverage separately.
-* Run both test suites. In an opt-in network test, confirm the chosen backend
-  completed TLS 1.3, validated the intended host and returned a parsed HTTP
-  response for each target. Guard against silent fallback to another backend.
-  Optional benchmarks should separate handshake time from transfer rate.
-
-## Later work
-
-Add ECDSA P-256 and P-384 verification for broader certificate coverage.
-Recheck MetaCPAN before deciding on TLS 1.2. Keep resumption, 0-RTT, client
-certificates, server mode and HTTP/2 outside the first milestone.
+- [RFC 8446](https://www.rfc-editor.org/rfc/rfc8446) for TLS 1.3 and
+  [RFC 8448](https://www.rfc-editor.org/rfc/rfc8448) for reproducible records
+- [FIPS 197](https://doi.org/10.6028/NIST.FIPS.197-upd1) and
+  [SP 800-38D](https://doi.org/10.6028/NIST.SP.800-38D) for AES-GCM
+- [RFC 8017](https://www.rfc-editor.org/rfc/rfc8017) for RSA,
+  [RFC 5280 §6](https://www.rfc-editor.org/rfc/rfc5280#section-6) for paths
+  and [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525) for service identity

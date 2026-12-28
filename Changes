@@ -1,4 +1,5 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
-  - Initial release
+  - Add an experimental TLS 1.3 client for HTTP/1.1 with X25519,
+    AES-128-GCM and mandatory RSA server authentication.

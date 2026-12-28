@@ -95,3 +95,66 @@ The lead will coordinate subagents using the [agent workflow](agents.md).
 The first split pairs HKDF implementation with independent RFC 5869 tests.
 The lead owns TLS-specific integration and the RFC 8448 checks. The first
 implementation task remains open.
+
+## 2026-12-28 — First verified HTTP::Tiny requests
+
+Implemented the SHA-256 schedule (40d4507), X25519 and AES-128-GCM
+(8f49ffa), RSA server authentication (a80b97c), the client and socket
+wrapper (fe8065f) and HTTP integration checks (1e226d3). The
+[HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/711cb591348ab458fc7eaba95d767787bfbb562a)
+selects the new implementation with `SSL_backend => 'Perl::Pure::TLS'`.
+IO::Socket::SSL remains the default. Neither upstream nor CPAN is a
+publication target for this milestone.
+
+The first end-to-end check used direct connections and system CA bundles.
+GitHub returned HTTP/1.1 200. Google returned 301, followed by 200 from
+www.google.com after a fresh handshake. The test observed successful
+Perl::Pure::TLS connections with the URL host and TLSv1.3, prohibited loading
+IO::Socket::SSL or Net::SSLeay and checked the parsed HTTP responses.
+See [reproduction commands](README.md#reproduce-the-integration-tests).
+
+| Host | Perl | Offline TLS and adapter tests | Live checks | HTTP::Tiny tests |
+| --- | --- | ---: | ---: | ---: |
+| macOS, tinyenv | 5.24.4 | 450 | 11 | 542 |
+| macOS, tinyenv | 5.44.0 | 454 | 11 | 544 |
+| Ubuntu 26.10 arm64, fresh build | 5.24.4 | 450 | 11 | 542 |
+| Ubuntu 26.10 arm64, fresh build | 5.44.0 | 450 | 11 | 542 |
+
+Both Linux builds ran with just the modules supplied with Perl. The higher
+macOS 5.44 counts include tests of the preinstalled default SSL stack.
+The macOS system Perl 5.34.1 also passed the 414 tests under `t/`. A source
+archive build passed 366 tests without the development-only Go server.
+No system Perl modules were installed on the host.
+
+### Independent checks
+
+- Compared both target Perls with Go for 333 AES-GCM, 100 X25519 and 100
+  HKDF cases. Both passed the 1,000-iteration RFC 7748 vector. The exact
+  RFC 8448 traffic keys, encrypted records and Finished messages matched.
+  That trace has a 1024-bit certificate, so the certificate verifier uses
+  independent 2048-bit or larger fixtures.
+- The loopback suite exercises incorrect SAN despite a matching Common
+  Name, expiration, a same-name untrusted root, missing intermediate,
+  corrupt issuer signature and a mismatched CertificateVerify key. The
+  server request count remained unchanged on authentication failures.
+- Checked binary POST and GET, keep-alive, HTTP CONNECT, timeouts, a
+  redirected request to a wrong-host certificate, clean close and
+  unexpected TCP EOF. A separate local OpenSSL 4.1.1 test exercised
+  fragmented, padded records and requested and unrequested KeyUpdates.
+- The Go helpers passed gofumpt, goimports, build, test compilation and
+  the local Go lint script in a temporary module. The Perl runtime needs
+  neither Go nor the OpenSSL executable.
+
+### Limits and next steps
+
+This is an experimental subset. It has no constant-time guarantee,
+revocation checks or independent security audit. The certificate profile
+uses exact DER issuer/subject matching, a maximum of ten peer certificates,
+64 KiB per certificate and a 16 MiB PEM bundle limit. It intentionally
+rejects unsupported critical extensions, policy constraints and TLS
+Must-Staple. It does not implement the full X.509 policy algorithm.
+The client requires Unix entropy. The tested interpreters are 64-bit.
+
+The next priority is an independent review of server authentication and
+protocol failure handling. See the [remaining work](roadmap.md#remaining-work)
+before widening the negotiated algorithms.

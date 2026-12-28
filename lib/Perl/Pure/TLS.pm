@@ -162,3 +162,95 @@ sub shutdown ($self) {
 }
 
 1;
+
+=head1 NAME
+
+Perl::Pure::TLS - Experimental TLS 1.3 client using Perl core modules
+
+=head1 SYNOPSIS
+
+    use IO::Socket::INET;
+    use Perl::Pure::TLS;
+
+    my $host = 'github.com';
+    my $tcp = IO::Socket::INET->new(
+        PeerHost => $host, PeerPort => 443, Proto => 'tcp', Timeout => 30,
+    ) or die $!;
+    my $tls = Perl::Pure::TLS->connect(
+        fh => $tcp, hostname => $host, timeout => 30,
+    );
+    $tls->write("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n");
+    while (length(my $bytes = $tls->read(16384))) {
+        print $bytes;
+    }
+    close $tcp;
+
+=head1 DESCRIPTION
+
+This experimental client requires Perl 5.24 or later, C</dev/urandom> and a
+trusted PEM root bundle. It negotiates TLS 1.3 with X25519, AES-128-GCM,
+SHA-256 and RSA server authentication. It offers HTTP/1.1 via ALPN.
+The other modules in this distribution are implementation details.
+
+=head1 METHODS
+
+=head2 connect
+
+    my $tls = Perl::Pure::TLS->connect(
+        fh => $socket, hostname => $host,
+        ca_file => $path, timeout => 60,
+    );
+
+Pass a connected, unbuffered TCP socket and the intended server identity.
+Use the original DNS name in ASCII form or an IP literal. The client sends
+SNI for DNS names and verifies the corresponding subject alternative name.
+The caller owns the socket and must close it on success or failure. Do not
+read or write raw bytes on the socket while TLS is active. Do not share or
+copy a live TLS connection across processes or threads.
+
+C<ca_file> is optional. The client checks an explicit path first, then
+C<SSL_CERT_FILE>, then common system bundle locations. An unreadable
+configured file is an error. C<Perl::Pure::TLS-E<gt>ca_file($path)> returns
+the selected path. Verification cannot be disabled.
+
+C<timeout> sets an I/O deadline in seconds for each operation, default 60.
+C<< $tls->timeout($seconds) >> changes it. The client temporarily uses
+nonblocking I/O and restores the previous socket mode. The deadline does
+not interrupt computation or name resolution.
+
+=head2 read
+
+C<< $tls->read($max) >> returns up to C<$max> authenticated bytes.
+For a positive byte count, an empty string indicates a peer close_notify.
+A bare TCP EOF raises an exception. C<pending> counts buffered application
+bytes. C<eof> reports a clean close after those bytes have been consumed.
+
+=head2 write
+
+C<< $tls->write($bytes) >> sends all bytes and returns the byte count.
+The caller must encode character data first.
+
+=head2 shutdown
+
+Send close_notify without closing the socket. Reads may continue.
+The client handles peer KeyUpdate messages and discards session tickets.
+
+=head2 version
+
+Returns C<TLSv1.3> after a successful handshake.
+
+=head2 reusable
+
+Reports whether the TLS state is idle with no buffered data. The caller
+must also check socket readiness and the connection's origin before reuse.
+
+=head1 LIMITATIONS
+
+Methods throw on errors. Discard the connection after a protocol, transport
+or authentication error. The client does not send fatal alerts on every
+error. It supports a limited RSA certificate profile and does not check
+revocation. It does not support TLS 1.2, ECDSA, HelloRetryRequest, session
+resumption or client certificates. No constant-time guarantee or independent
+security audit is available. Do not use this module to protect sensitive data.
+
+=cut
