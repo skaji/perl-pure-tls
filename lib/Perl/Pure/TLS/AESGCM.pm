@@ -25,44 +25,125 @@ my sub bytes ($planes) {
     return $out;
 }
 
-# Field arithmetic for the S-box, modulo x^8 + x^4 + x^3 + x + 1.
-my sub reduce ($p) {
-    for (my $i = 14; $i >= 8; --$i) {
-        $p->[$i - $_] ^.= $p->[$i] for 8, 7, 5, 4;
-    }
-    return [$p->@[0 .. 7]];
-}
-
-my sub multiply ($x, $y) {
-    my @p = ("\0" x length($x->[0])) x 15;
-    for my $i (0 .. 7) {
-        $p[$i + $_] ^.= $x->[$i] &. $y->[$_] for 0 .. 7;
-    }
-    return reduce(\@p);
-}
-
-my sub square ($x) {
-    my @p = ("\0" x length($x->[0])) x 15;
-    @p[0, 2, 4, 6, 8, 10, 12, 14] = $x->@*;
-    return reduce(\@p);
-}
-
+# NIST AES-SBOX-FWD-G113-A32-D27-AD6 (Boyar and Peralta).
+# https://github.com/usnistgov/Circuits/blob/master/data/slp/aes/old-2020/aes-sbox-fwd-g113-a32-d27-ad6.slp
+# The circuit numbers bits from the MSB, our planes from the LSB.
 my sub sub_bytes ($x) {
-    # Compute x^254 (the inverse, mapping zero to zero).
-    my $x3 = multiply(square($x), $x);
-    my $x7 = multiply(square($x3), $x);
-    my $x15 = multiply(square($x7), $x);
-    my $x120 = square(square(square($x15)));
-    my $inv = square(multiply($x120, $x7));
-
-    # The affine transformation, indexed from the least significant bit.
-    my @s;
-    for my $i (0 .. 7) {
-        $s[$i] = $inv->[$i];
-        $s[$i] ^.= $inv->[($i + $_) % 8] for 4 .. 7;
-        $s[$i] = ~. $s[$i] if (0x63 >> $i) & 1;
-    }
-    return \@s;
+    my ($U0, $U1, $U2, $U3, $U4, $U5, $U6, $U7) = reverse $x->@*;
+    my $t1 = $U3 ^. $U5;
+    my $t2 = $U0 ^. $U6;
+    my $t3 = $U0 ^. $U3;
+    my $t4 = $U0 ^. $U5;
+    my $t5 = $U1 ^. $U2;
+    my $t6 = $t5 ^. $U7;
+    my $t7 = $t6 ^. $U3;
+    my $t8 = $t2 ^. $t1;
+    my $t9 = $t6 ^. $U0;
+    my $t10 = $t6 ^. $U6;
+    my $t11 = $t10 ^. $t4;
+    my $t12 = $U4 ^. $t8;
+    my $t13 = $t12 ^. $U5;
+    my $t14 = $t12 ^. $U1;
+    my $t15 = $t13 ^. $U7;
+    my $t16 = $t13 ^. $t5;
+    my $t17 = $t14 ^. $t3;
+    my $t18 = $U7 ^. $t17;
+    my $t19 = $t16 ^. $t17;
+    my $t20 = $t16 ^. $t4;
+    my $t21 = $t5 ^. $t17;
+    my $t22 = $t2 ^. $t21;
+    my $t23 = $U0 ^. $t21;
+    my $t24 = $t8 &. $t13;
+    my $t25 = $t11 &. $t15;
+    my $t26 = $t25 ^. $t24;
+    my $t27 = $t7 &. $U7;
+    my $t28 = $t27 ^. $t24;
+    my $t29 = $t2 &. $t21;
+    my $t30 = $t10 &. $t6;
+    my $t31 = $t30 ^. $t29;
+    my $t32 = $t9 &. $t18;
+    my $t33 = $t32 ^. $t29;
+    my $t34 = $t3 &. $t17;
+    my $t35 = $t1 &. $t19;
+    my $t36 = $t35 ^. $t34;
+    my $t37 = $t4 &. $t16;
+    my $t38 = $t37 ^. $t34;
+    my $t39 = $t26 ^. $t14;
+    my $t40 = $t28 ^. $t38;
+    my $t41 = $t31 ^. $t36;
+    my $t42 = $t33 ^. $t38;
+    my $t43 = $t39 ^. $t36;
+    my $t44 = $t40 ^. $t20;
+    my $t45 = $t41 ^. $t22;
+    my $t46 = $t42 ^. $t23;
+    my $t47 = $t43 ^. $t44;
+    my $t48 = $t43 &. $t45;
+    my $t49 = $t46 ^. $t48;
+    my $t50 = $t47 &. $t49;
+    my $t51 = $t50 ^. $t44;
+    my $t52 = $t45 ^. $t46;
+    my $t53 = $t44 ^. $t48;
+    my $t54 = $t53 &. $t52;
+    my $t55 = $t54 ^. $t46;
+    my $t56 = $t45 ^. $t55;
+    my $t57 = $t49 ^. $t55;
+    my $t58 = $t46 &. $t57;
+    my $t59 = $t58 ^. $t56;
+    my $t60 = $t49 ^. $t58;
+    my $t61 = $t51 &. $t60;
+    my $t62 = $t47 ^. $t61;
+    my $t63 = $t62 ^. $t59;
+    my $t64 = $t51 ^. $t55;
+    my $t65 = $t51 ^. $t62;
+    my $t66 = $t55 ^. $t59;
+    my $t67 = $t64 ^. $t63;
+    my $t68 = $t66 &. $t13;
+    my $t69 = $t59 &. $t15;
+    my $t70 = $t55 &. $U7;
+    my $t71 = $t65 &. $t21;
+    my $t72 = $t62 &. $t6;
+    my $t73 = $t51 &. $t18;
+    my $t74 = $t64 &. $t17;
+    my $t75 = $t67 &. $t19;
+    my $t76 = $t63 &. $t16;
+    my $t77 = $t66 &. $t8;
+    my $t78 = $t59 &. $t11;
+    my $t79 = $t55 &. $t7;
+    my $t80 = $t65 &. $t2;
+    my $t81 = $t62 &. $t10;
+    my $t82 = $t51 &. $t9;
+    my $t83 = $t64 &. $t3;
+    my $t84 = $t67 &. $t1;
+    my $t85 = $t63 &. $t4;
+    my $t86 = $t83 ^. $t84;
+    my $t87 = $t78 ^. $t86;
+    my $t88 = $t77 ^. $t87;
+    my $t89 = $t68 ^. $t70;
+    my $t90 = $t69 ^. $t68;
+    my $t91 = $t71 ^. $t72;
+    my $t92 = $t80 ^. $t89;
+    my $t93 = $t75 ^. $t91;
+    my $t94 = $t76 ^. $t92;
+    my $t95 = $t93 ^. $t94;
+    my $t96 = $t91 ^. $t90;
+    my $t97 = $t71 ^. $t73;
+    my $t98 = $t81 ^. $t86;
+    my $t99 = $t89 ^. $t97;
+    my $S3 = $t88 ^. $t96;
+    my $t100 = $t74 ^. $t93;
+    my $t101 = $t82 ^. $t95;
+    my $t102 = $t98 ^. $t99;
+    my $S7 = ~. ($t80 ^. $t102);
+    my $t103 = $t83 ^. $t100;
+    my $t104 = $t87 ^. $t79;
+    my $S0 = $t88 ^. $t100;
+    my $S6 = ~. ($t95 ^. $t102);
+    my $S4 = $t99 ^. $S3;
+    my $S1 = ~. ($S3 ^. $t100);
+    my $t105 = $t101 ^. $t103;
+    my $S2 = ~. ($t105 ^. $t85);
+    my $S5 = $t104 ^. $t101;
+    return [$S7, $S6, $S5, $S4, $S3, $S2, $S1, $S0];
 }
 
 # FIPS 197, section 5.2. Expand four words at a time. AES-256 starts
