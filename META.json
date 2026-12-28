@@ -1,5 +1,5 @@
 {
-   "abstract" : "blah blah blah",
+   "abstract" : "Experimental TLS 1.3 client using Perl core modules",
    "author" : [
       "Shoichi Kaji <skaji@cpan.org>"
    ],
@@ -21,7 +21,30 @@
       },
       "runtime" : {
          "requires" : {
-            "perl" : "v5.24.0"
+            "Digest::SHA" : "0",
+            "Errno" : "0",
+            "Exporter" : "0",
+            "MIME::Base64" : "0",
+            "Math::BigInt" : "0",
+            "Socket" : "0",
+            "Time::HiRes" : "0",
+            "Time::Local" : "0",
+            "constant" : "0",
+            "experimental" : "0",
+            "perl" : "v5.24.0",
+            "warnings" : "0"
+         }
+      },
+      "test" : {
+         "requires" : {
+            "File::Basename" : "0",
+            "File::Spec" : "0",
+            "File::Temp" : "0",
+            "IO::Socket::INET" : "0",
+            "IPC::Open2" : "0",
+            "JSON::PP" : "0",
+            "Test::More" : "0",
+            "lib" : "0"
          }
       }
    },
@@ -29,9 +52,42 @@
       "Perl::Pure::TLS" : {
          "file" : "lib/Perl/Pure/TLS.pm",
          "version" : "v0.0.1"
+      },
+      "Perl::Pure::TLS::AESGCM" : {
+         "file" : "lib/Perl/Pure/TLS/AESGCM.pm"
+      },
+      "Perl::Pure::TLS::Client" : {
+         "file" : "lib/Perl/Pure/TLS/Client.pm"
+      },
+      "Perl::Pure::TLS::DER" : {
+         "file" : "lib/Perl/Pure/TLS/DER.pm"
+      },
+      "Perl::Pure::TLS::HKDF" : {
+         "file" : "lib/Perl/Pure/TLS/HKDF.pm"
+      },
+      "Perl::Pure::TLS::KeySchedule" : {
+         "file" : "lib/Perl/Pure/TLS/KeySchedule.pm"
+      },
+      "Perl::Pure::TLS::PKIX" : {
+         "file" : "lib/Perl/Pure/TLS/PKIX.pm"
+      },
+      "Perl::Pure::TLS::RSA" : {
+         "file" : "lib/Perl/Pure/TLS/RSA.pm"
+      },
+      "Perl::Pure::TLS::Record" : {
+         "file" : "lib/Perl/Pure/TLS/Record.pm"
+      },
+      "Perl::Pure::TLS::Wire" : {
+         "file" : "lib/Perl/Pure/TLS/Wire.pm"
+      },
+      "Perl::Pure::TLS::X25519" : {
+         "file" : "lib/Perl/Pure/TLS/X25519.pm"
+      },
+      "Perl::Pure::TLS::X509" : {
+         "file" : "lib/Perl/Pure/TLS/X509.pm"
       }
    },
-   "release_status" : "stable",
+   "release_status" : "testing",
    "resources" : {
       "bugtracker" : {
          "web" : "https://github.com/skaji/perl-pure-tls/issues"

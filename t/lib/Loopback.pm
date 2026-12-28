@@ -1,0 +1,71 @@
+use v5.24;
+use warnings;
+use experimental qw(lexical_subs signatures);
+
+package Loopback;
+
+use File::Basename qw(dirname);
+use File::Spec;
+use File::Temp;
+use IPC::Open2 qw(open2);
+use JSON::PP qw(decode_json);
+use Test::More ();
+
+sub start ($class) {
+    Test::More::plan(skip_all => 'the TLS client requires /dev/urandom') unless -r '/dev/urandom';
+    my $source = File::Spec->rel2abs(
+        File::Spec->catfile(dirname(__FILE__), '..', '..', 'develop', 'server.go')
+    );
+    Test::More::plan(skip_all => 'loopback fixture requires a source checkout') unless -f $source;
+    Test::More::plan(skip_all => 'Go is required for the loopback fixture')
+        unless grep { -x File::Spec->catfile($_, 'go') } File::Spec->path;
+
+    my $dir = File::Temp->newdir;
+    my $ca = File::Spec->catfile($dir, 'ca.pem');
+    # The fixture only imports Go standard library packages. Keep tests offline.
+    local $ENV{GOTOOLCHAIN} = 'local';
+    local $ENV{GOPROXY} = 'off';
+    local $ENV{GOWORK} = 'off';
+    open my $go, '-|', 'go', 'version' or die "Cannot run go version: $!";
+    my $version = <$go> // die "Cannot determine Go version";
+    close $go or die "go version failed";
+    Test::More::plan(skip_all => 'Go 1.18 or later is required for the loopback fixture')
+        if $version =~ /\bgo1\.(\d+)/ && $1 < 18;
+    my $pid = open2(my $reader, my $writer, 'go', 'run', $source, $ca);
+    my $self = bless {
+        dir => $dir, ca => $ca, pid => $pid, reader => $reader, writer => $writer,
+    }, $class;
+    my $ports = <$reader> // die "Go fixture failed to start";
+    $self->{ports} = decode_json($ports);
+    return $self;
+}
+
+sub ca_file ($self) {
+    return $self->{ca};
+}
+
+sub port ($self, $case = 'valid') {
+    return $self->{ports}{$case} // die "Unknown fixture case: $case";
+}
+
+sub url ($self, $case = 'valid') {
+    return 'https://localhost:' . $self->port($case) . '/';
+}
+
+sub requests ($self) {
+    local $SIG{PIPE} = 'IGNORE';
+    my ($reader, $writer) = @{$self}{qw(reader writer)};
+    print {$writer} "count\n" or die "Cannot query Go fixture: $!";
+    my $line = <$reader> // die "Go fixture stopped";
+    die "Invalid request count from Go fixture" unless $line =~ /\A[0-9]+\r?\n\z/;
+    return 0 + $line;
+}
+
+sub DESTROY ($self) {
+    local ($!, $?);
+    close $self->{writer}; # The server exits on EOF.
+    close $self->{reader};
+    waitpid $self->{pid}, 0;
+}
+
+1;
