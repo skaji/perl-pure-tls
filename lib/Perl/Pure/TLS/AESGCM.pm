@@ -225,17 +225,94 @@ sub encrypt_blocks ($key, $blocks) {
     return pack 'C*', @data;
 }
 
-# NIST SP 800-38D, sections 6 and 7. Encrypt the all-zero block, J0
-# and all counter blocks together to obtain H, the tag mask and the
-# keystream. For 96-bit nonces the initial counter ends in 00000001.
-my sub material ($key, $nonce, $length) {
-    my $blocks = "\0" x 16;
-    $blocks .= $nonce . pack('N', $_) for 1 .. 1 + int(($length + 15) / 16);
-    my $bytes = encrypt_blocks($key, $blocks);
-    return (substr($bytes, 0, 16), substr($bytes, 16, 16), substr($bytes, 32, $length));
+# Each plane holds 16 byte positions in AES row order. One byte at
+# each position carries the corresponding bit of eight counter blocks.
+my @order = (0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+
+my sub broadcast ($bytes, $width) {
+    my $bits = unpack 'b*', $bytes;
+    $bits =~ tr/01/\x00\xff/;
+    my @bits = split //, $bits;
+    return [map {
+        my $i = $_;
+        join '', map { $bits[8 * $_ + $i] x $width } @order
+    } 0 .. 7];
 }
 
-my sub ghash ($h, $aad, $ciphertext) {
+my sub layout ($self, $n) {
+    my $width = $n / 8;
+    my @keys = map { broadcast($_, $width) } $self->{keys}->@*;
+    # Lane zero generates H on the first call. The remaining lanes
+    # always start at J0 (counter 1) followed by the keystream.
+    # Swap the outer and inner four lane index bits on output.
+    my @counters = map { ($_ % 16) * ($n / 16) + int($_ / 16) } 0 .. $n - 1;
+    for my $i (0 .. 7) {
+        for my $byte (0, 1) {
+            my $bits = pack 'b*', join '', map { ($_ >> (8 * $byte + $i)) & 1 } @counters;
+            substr($keys[0][$i], (15 - 4 * $byte) * $width, $width) ^.= $bits;
+        }
+    }
+    return \@keys;
+}
+
+my sub unpack_stream ($s, $n) {
+    my $width = $n / 8;
+    my @bits = map {
+        my @row = unpack "(a$width)16", $_;
+        unpack 'b*', join '', @row[@order]
+    } $s->@*;
+    $bits[0] =~ tr/01/\x00\x01/;
+    $bits[1] =~ tr/01/\x00\x02/;
+    $bits[2] =~ tr/01/\x00\x04/;
+    $bits[3] =~ tr/01/\x00\x08/;
+    $bits[4] =~ tr/01/\x00\x10/;
+    $bits[5] =~ tr/01/\x00\x20/;
+    $bits[6] =~ tr/01/\x00\x40/;
+    $bits[7] =~ tr/01/\x00\x80/;
+    my $bytes = shift @bits;
+    $bytes |.= $_ for @bits;
+
+    # Exchange the byte position with the low four lane bits, leaving
+    # the middle index unchanged. Each swap moves (n - 1) * step bytes.
+    for my $step (1, 2, 4, 8) {
+        my $stripe = ("\0" x $step . "\xff" x $step) x ($n / 2);
+        my $mask = ($stripe . ("\0" x ($n * $step))) x (8 / $step);
+        my $offset = ($n - 1) * $step;
+        my $swap = ($bytes ^. substr($bytes, $offset)) &. $mask;
+        $bytes ^.= $swap;
+        $bytes ^.= ("\0" x $offset) . substr($swap, 0, -$offset);
+    }
+    return $bytes;
+}
+
+sub new ($class, $key) {
+    check_key($key);
+    return bless { keys => [round_keys($key)] }, $class;
+}
+
+sub _material ($self, $nonce, $length) {
+    my $needed = 2 + int(($length + 15) / 16);
+    my ($n) = grep { $_ >= $needed } 16, 32, 80, 144, 272, 528, 1040, 1056;
+    my $width = $n / 8;
+    my $keys = $self->{layouts}{$n} //= layout($self, $n);
+    my $s = broadcast($nonce . ("\0" x 4), $width);
+    for my $i (0 .. 7) {
+        $s->[$i] &.= ("\xfe" . ("\xff" x ($width - 1))) x 16;
+        $s->[$i] ^.= $keys->[0][$i];
+    }
+    for my $round (1 .. $keys->$#*) {
+        $s = sub_bytes($s);
+        shift_rows($s, $width);
+        mix_columns($s, $width) unless $round == $keys->$#*;
+        $s->[$_] ^.= $keys->[$round][$_] for 0 .. 7;
+    }
+    my $bytes = unpack_stream($s, $n);
+    $self->{h} //= substr($bytes, 0, 16);
+    return (substr($bytes, 16, 16), substr($bytes, 32, $length));
+}
+
+sub _ghash ($self, $aad, $ciphertext) {
+    my $h = $self->{h};
     # Precompute H times each of the 128 basis elements. In the GCM
     # convention the most significant bit represents the constant term.
     my @basis;
@@ -267,7 +344,7 @@ my sub ghash ($h, $aad, $ciphertext) {
 }
 
 my sub check_inputs ($key, $nonce, $aad, $data, $tag_length) {
-    check_key($key);
+    check_key($key) unless ref($key) eq __PACKAGE__;
     for ($nonce, $aad, $data) {
         die "AES-GCM requires byte strings" if !defined || ref || utf8::is_utf8($_);
     }
@@ -281,16 +358,18 @@ my sub check_inputs ($key, $nonce, $aad, $data, $tag_length) {
 # 96-bit nonce for each record under a key.
 sub seal ($key, $nonce, $aad, $plaintext) {
     check_inputs($key, $nonce, $aad, $plaintext, 0);
-    my ($h, $mask, $stream) = material($key, $nonce, length($plaintext));
+    my $ctx = ref($key) ? $key : __PACKAGE__->new($key);
+    my ($mask, $stream) = $ctx->_material($nonce, length($plaintext));
     my $ciphertext = $plaintext ^. $stream;
-    return $ciphertext . ($mask ^. ghash($h, $aad, $ciphertext));
+    return $ciphertext . ($mask ^. $ctx->_ghash($aad, $ciphertext));
 }
 
 sub open ($key, $nonce, $aad, $ciphertext) {
     check_inputs($key, $nonce, $aad, $ciphertext, 16);
     my $tag = substr($ciphertext, -16, 16, '');
-    my ($h, $mask, $stream) = material($key, $nonce, length($ciphertext));
-    my $expected = $mask ^. ghash($h, $aad, $ciphertext);
+    my $ctx = ref($key) ? $key : __PACKAGE__->new($key);
+    my ($mask, $stream) = $ctx->_material($nonce, length($ciphertext));
+    my $expected = $mask ^. $ctx->_ghash($aad, $ciphertext);
     die "AES-GCM authentication failed" if unpack('%32C*', $tag ^. $expected);
     return $ciphertext ^. $stream;
 }
