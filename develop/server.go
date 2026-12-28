@@ -211,18 +211,21 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		_, _ = w.Write(body)
 		return
-	case "/large", "/10m":
+	case "/large", "/10m", "/10m-16k":
 		// Force distinct TLS records even on Go versions with larger buffers.
-		block := make([]byte, 4096)
+		size, total := 4096, 64<<10
+		if r.URL.Path != "/large" {
+			total = 10 << 20
+			if r.URL.Path == "/10m-16k" {
+				size = 16384
+			}
+		}
+		block := make([]byte, size)
 		for i := range block {
 			block[i] = byte(i)
 		}
-		blocks := 16
-		if r.URL.Path == "/10m" {
-			blocks = 2560
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(blocks*len(block)))
-		for i := 0; i < blocks; i++ {
+		w.Header().Set("Content-Length", strconv.Itoa(total))
+		for sent := 0; sent < total; sent += size {
 			if _, err := w.Write(block); err != nil {
 				return
 			}

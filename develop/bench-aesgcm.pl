@@ -1,0 +1,170 @@
+use v5.24;
+use warnings;
+use experimental qw(lexical_subs signatures);
+
+use experimental qw(bitwise);
+use Config;
+use Time::HiRes qw(time);
+use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
+
+# Run from the checkout root. The raw and https modes also work with
+# pre-optimization modules on the library path.
+my $mode = shift // 'all';
+my $runs = shift // 5;
+my $size = shift;
+die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
+  . "       $0 https [runs] [short|4|16]\n"
+  . "       $0 memory [contexts] [bytes]\n"
+    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|https|memory)\z/
+        && $runs =~ /\A(?:0|[1-9][0-9]*)\z/ && ($runs || $mode eq 'memory')
+        && (!defined($size) || ($mode eq 'https' ? $size =~ /\A(?:short|4|16)\z/
+            : $size =~ /\A[1-9][0-9]*\z/ && $size <= 16624));
+
+$| = 1;
+say "Perl $^V ($Config{archname}, IV $Config{ivsize} bytes)";
+
+# Each row reports a median per operation, discarding a full warm-up
+# sample. Check the last result of each batch outside the timed section.
+my sub measure ($name, $bytes, $count, $work, $check) {
+    my @times;
+    for my $run (0 .. $runs) {
+        my $result;
+        my $start = time;
+        $result = $work->() for 1 .. $count;
+        my $elapsed = (time - $start) / $count;
+        $check->($result);
+        push @times, $elapsed if $run;
+    }
+    my @sorted = sort { $a <=> $b } @times;
+    my $median = ($sorted[int($runs / 2)] + $sorted[int(($runs - 1) / 2)]) / 2;
+    my $rate = $bytes ? sprintf('%.2f MiB/s', $bytes / 1048576 / $median) : '';
+    printf "%-19s %13s %10.4f ms  [%s]\n", $name, $rate, $median * 1000,
+        join(' ', map { sprintf '%.4f', $_ * 1000 } @times);
+}
+
+my sub https () {
+    require HTTP::Tiny;
+    die "Put the HTTP::Tiny fork first in PERL5LIB\n" unless HTTP::Tiny->can('SSL_backend');
+    require Perl::Pure::TLS::Wire;
+    require './t/lib/Loopback.pm';
+    my $server = Loopback->start;
+    my $url = $server->url;
+    my $peer = {peer => '127.0.0.1'};
+    my $body = pack('C*', 0 .. 255) x 40960;
+    for my $case (
+        ['Perl::Pure::TLS', 0x1301],
+        ['Perl::Pure::TLS', 0x1303],
+        ['IO::Socket::SSL', 0x1301],
+    ) {
+        my ($backend, $id) = $case->@*;
+        my $suite = cipher_suite($id)->{name};
+        say "$backend $suite";
+        # As in t/loopback.t, restrict only this process's ClientHello.
+        no warnings qw(once redefine);
+        local *Perl::Pure::TLS::Wire::offered_suites = sub () { return $id };
+        my $options = {SSL_ca_file => $server->ca_file};
+        $options->{SSL_ciphersuites} = $suite if $backend eq 'IO::Socket::SSL';
+        my $client = sub {
+            return HTTP::Tiny->new(
+                SSL_backend => $backend, SSL_options => $options, verify_SSL => 1,
+                proxy => undef, http_proxy => undef, https_proxy => undef, timeout => 120,
+            );
+        };
+        for my $write (defined($size) ? ($size) : qw(short 4 16)) {
+            my $short = $write eq 'short';
+            my $target = $url . ($short ? '' : $write eq '4' ? '10m' : '10m-16k');
+            my $label = $short ? 'short' : "10 MiB / $write KiB";
+            my $bytes = $short ? 0 : length($body);
+            my $check = sub ($res) {
+                die $res->{content} unless $res->{status} == 200;
+                die "Wrong cipher suite" unless $res->{headers}{'x-cipher-suite'} eq $suite;
+                die "Wrong response" unless $short ? $res->{content} =~ /\ATLSv1\.3 localhost \d+\n\z/
+                    : $res->{content} eq $body;
+            };
+            # Keep client creation and the previous connection's teardown
+            # outside the first GET. Start the reuse run on a fresh client.
+            my $http = $client->();
+            measure("new $label", $bytes, 1, sub { $http->get($target, $peer) }, sub ($res) {
+                $check->($res);
+                $http = $client->();
+            });
+            # The fixture embeds a monotonically increasing connection ID
+            # in /. Check it at both ends without adding GETs between runs.
+            my $first = $http->get($url, $peer);
+            die "Cannot establish connection" unless $first->{success};
+            measure("reuse $label", $bytes, 1, sub { $http->get($target, $peer) }, $check);
+            my $last = $http->get($url, $peer);
+            die "Connection changed" unless $last->{success} && $last->{content} eq $first->{content};
+        }
+    }
+}
+
+my $aes = cipher_suite(0x1301);
+my $cha = cipher_suite(0x1303);
+my $class = 'Perl::Pure::TLS::AESGCM';
+
+if ($mode eq 'memory') {
+    # Compare peak RSS with zero contexts using /usr/bin/time -l (macOS)
+    # or -v (Linux). Each traffic direction has its own key and context.
+    $size //= 16385;
+    my @live;
+    for my $i (1 .. $runs) {
+        my $ctx = $class->new(pack('x12N', $i));
+        my $aad = pack('Cnn', 23, 0x0303, $size + 16);
+        $ctx->seal(pack('x8N', $_), $aad, "\0" x $size) for 1 .. 16;
+        push @live, $ctx;
+    }
+    say scalar(@live) . " live contexts at $size bytes";
+    exit;
+}
+
+say "Median of $runs samples";
+if ($mode eq 'https') {
+    https();
+    exit;
+}
+
+my $key = pack 'C*', 0 .. 15;
+my $cha_key = pack 'C*', 0 .. 31;
+my $stages = $mode eq 'all' || $mode eq 'stages';
+if ($stages) {
+    measure('AES new', 0, 16, sub { $class->new($key) }, sub ($ctx) { die unless $ctx->isa($class) });
+}
+
+# Repeat fixed synthetic vectors. The all-zero plaintext exposes the
+# keystream directly so we can check the two stages against a whole record.
+for my $len (defined($size) ? ($size) : (65, 1025, 4097, 16385)) {
+    say "$len bytes";
+    my $plain = "\0" x $len;
+    my $nonce = pack 'x8N', $len;
+    my $aad = pack 'Cnn', 23, 0x0303, $len + 16;
+    my $sealed = $aes->{seal}->($key, $nonce, $aad, $plain);
+    my $check_plain = sub ($result) { die "Wrong plaintext" unless $result eq $plain };
+    my $check_sealed = sub ($result) { die "Wrong ciphertext or tag" unless $result eq $sealed };
+    if ($mode eq 'raw' || $mode eq 'all') {
+        measure('AES raw seal', $len, 4, sub { $aes->{seal}->($key, $nonce, $aad, $plain) }, $check_sealed);
+        measure('AES raw open', $len, 4, sub { $aes->{open}->($key, $nonce, $aad, $sealed) }, $check_plain);
+        next if $mode eq 'raw';
+    }
+    my $ctx = $class->new($key);
+    my $count = $len <= 4097 ? 32 : 8;
+    if ($stages) {
+        measure('AES first open', $len, 1, sub { $class->new($key)->open($nonce, $aad, $sealed) }, $check_plain);
+        my $ciphertext = substr($sealed, 0, -16);
+        my ($mask) = $ctx->_material($nonce, $len);
+        my $hash = substr($sealed, -16) ^. $mask;
+        measure('AES counters', $len, $count, sub {
+            my ($tag_mask, $stream) = $ctx->_material($nonce, $len);
+            return $stream;
+        }, sub ($result) { die "Wrong keystream" unless $result eq $ciphertext });
+        measure('AES GHASH', $len, $count, sub { $ctx->_ghash($aad, $ciphertext) },
+            sub ($result) { die "Wrong GHASH" unless $result eq $hash });
+    }
+    if ($mode eq 'records' || $mode eq 'all') {
+        my $other = $cha->{seal}->($cha_key, $nonce, $aad, $plain);
+        measure('AES warm seal', $len, $count, sub { $ctx->seal($nonce, $aad, $plain) }, $check_sealed);
+        measure('AES warm open', $len, $count, sub { $ctx->open($nonce, $aad, $sealed) }, $check_plain);
+        measure('ChaCha20-Poly1305', $len, $count,
+            sub { $cha->{open}->($cha_key, $nonce, $aad, $other) }, $check_plain);
+    }
+}
