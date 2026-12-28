@@ -41,4 +41,9 @@ for my $n (15, 16, 17, 32, 511, 512, 513) {
     check_tag("\xff" x 32, "\xff" x $n, "maximal clamped r and pad, $n bytes");
 }
 check_tag("\0" x 32, $data, 'zero multiplier and pad');
+# With r = 4 the fold adds 5 to a low limb of 2^26 - 4. This leaves
+# the second limb at 2^26. Exercise both sides of the final reduction.
+my $four = "\4" . ("\0" x 31);
+check_tag($four, ("\xff" x 9) . "\x3f" . ("\0" x 6), 'carry into the next word below p');
+check_tag($four, "\xff" x 16, 'carry into the next word above p');
 done_testing;

@@ -91,7 +91,72 @@ sub _crypt ($initial, $bytes) {
     return $bytes ^. substr($stream, 0, length($bytes));
 }
 
-# Poly1305 uses ten little-endian limbs in radix 2^13. All coefficients,
+# RFC 8439, section 2.5. Five limbs in radix B = 2^26 on 64-bit Perls.
+my sub poly1305_26 ($key, $message) {
+    use integer;
+    # Split r at bit offsets 0, 26, 52, 78 and 104. The masks also
+    # clamp r to 0x0ffffffc0ffffffc0ffffffc0fffffff.
+    my ($k0, $k1, $k2, $k3, $s0, $s1, $s2, $s3) = unpack 'V8', $key;
+    my $r0 = $k0 & 0x3ffffff;
+    my $r1 = (($k0 >> 26) | ($k1 << 6)) & 0x3ffff03;
+    my $r2 = (($k1 >> 20) | ($k2 << 12)) & 0x3ffc0ff;
+    my $r3 = (($k2 >> 14) | ($k3 << 18)) & 0x3f03fff;
+    my $r4 = ($k3 >> 8) & 0x00fffff;
+    my ($f1, $f2, $f3, $f4) = (5 * $r1, 5 * $r2, 5 * $r3, 5 * $r4);
+    my ($h0, $h1, $h2, $h3, $h4) = (0) x 5;
+
+    # Full blocks have an extra bit at position 128. For the last short
+    # block append the bit directly after the message, then pad with zeros.
+    my $size = length($message);
+    my $tail = $size % 16;
+    $message .= "\1" . ("\0" x (15 - $tail)) if $tail;
+    for (my $pos = 0; $pos < length($message); $pos += 16) {
+        my ($a, $b, $c, $d) = unpack 'V4', substr($message, $pos, 16);
+        $h0 += $a & 0x3ffffff;
+        $h1 += (($a >> 26) | ($b << 6)) & 0x3ffffff;
+        $h2 += (($b >> 20) | ($c << 12)) & 0x3ffffff;
+        $h3 += (($c >> 14) | ($d << 18)) & 0x3ffffff;
+        $h4 += ($d >> 8) + ($pos + 16 <= $size ? 1 << 24 : 0);
+
+        # B^5 = 5 mod p. Before multiplication each h limb is below 3B,
+        # so even with the incoming carry each d is below 76B^2 < 2^59.
+        # d4 has no folded terms and stays below 16B^2.
+        my $d0 = $h0*$r0 + $h1*$f4 + $h2*$f3 + $h3*$f2 + $h4*$f1;
+        my $d1 = $h0*$r1 + $h1*$r0 + $h2*$f4 + $h3*$f3 + $h4*$f2;
+        my $d2 = $h0*$r2 + $h1*$r1 + $h2*$r0 + $h3*$f4 + $h4*$f3;
+        my $d3 = $h0*$r3 + $h1*$r2 + $h2*$r1 + $h3*$r0 + $h4*$f4;
+        my $d4 = $h0*$r4 + $h1*$r3 + $h2*$r2 + $h3*$r1 + $h4*$r0;
+
+        $d1 += $d0 >> 26;
+        $d2 += $d1 >> 26;
+        $d3 += $d2 >> 26;
+        $d4 += $d3 >> 26;
+        # Folding the last carry leaves h0 below 81B. Only h1 can
+        # exceed B - 1 between blocks, and it stays below B + 81.
+        $h0 = ($d0 & 0x3ffffff) + 5 * ($d4 >> 26);
+        $h1 = ($d1 & 0x3ffffff) + ($h0 >> 26);
+        $h0 &= 0x3ffffff;
+        $h2 = $d2 & 0x3ffffff;
+        $h3 = $d3 & 0x3ffffff;
+        $h4 = $d4 & 0x3ffffff;
+    }
+
+    # h < 2p. Add 5 exactly when h + 5 carries past bit 129. Discard
+    # the top bits when packing the sum with s modulo 2^128.
+    my $carry = ($h0 + 5) >> 26;
+    $carry = ($h1 + $carry) >> 26;
+    $carry = ($h2 + $carry) >> 26;
+    $carry = ($h3 + $carry) >> 26;
+    $carry = ($h4 + $carry) >> 26;
+    # Use addition here since the extra bits of h1 can overlap h2.
+    $s0 += $h0 + 5 * $carry + (($h1 & 0x3f) << 26);
+    $s1 += ($s0 >> 32) + ($h1 >> 6) + (($h2 & 0xfff) << 20);
+    $s2 += ($s1 >> 32) + ($h2 >> 12) + (($h3 & 0x3ffff) << 14);
+    $s3 += ($s2 >> 32) + ($h3 >> 18) + ($h4 << 8);
+    return pack 'V4', $s0, $s1, $s2, $s3;
+}
+
+# The 32-bit fallback uses ten limbs in radix 2^13. All coefficients,
 # including the folded high limbs, stay below 2 * 10 * 5 * 2^26 < 2^33.
 use constant BASE => 1 << 13;
 
@@ -122,6 +187,8 @@ sub _poly1305 ($key, $message) {
         unless defined($key) && !ref($key) && !utf8::is_utf8($key) && length($key) == 32;
     die "Poly1305 requires a byte string"
         unless defined($message) && !ref($message) && !utf8::is_utf8($message);
+    return poly1305_26($key, $message) if ~0 > 0xffffffff;
+
     my $mask = pack 'V4', 0x0fffffff, (0x0ffffffc) x 3;
     my @r = limbs(substr($key, 0, 16) &. $mask);
     my @h = (0) x 10;
