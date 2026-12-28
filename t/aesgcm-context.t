@@ -42,6 +42,15 @@ for my $case (
     [    5,  4095, '03153b2eb00abdb5c8b9c4b463988d09ef3eabadecfdb22ebc5569506578ee40'],
     [    5,  8193, 'bd22786022b4e87a3a907ea038cc8534a4c2807f88b5cfbdec81886b2c0d177c'],
     [    5, 16385, 'f7e1082c1dba78df9007600fb7ab107da043dd53a0bc6493e00dd1197a463f27'],
+    # A five-byte header and the length field add 32 bytes. Check
+    # both sides of the 16th and 64th 129-byte chunks and the
+    # 520-block table limit after warming the largest table.
+    [    5,  2032, '1876d8fe9b16d4c36bde8980cefbc7d6428ebbb1f506a3a8e97ff2de5048711d'],
+    [    5,  2033, 'b423e6a090d93666671ec496f2922693a4b5c5ae8da8fb901fb582d56d7c25fd'],
+    [    5,  8224, 'd885a59b2ef5defcabab99f3216559e0e15e0bde4f9f18f61c56b57cfc98775d'],
+    [    5,  8225, 'cadfde2c543a6436045db00f3fe6974978f634b0a661af99f4336fb8e31b11f7'],
+    [    5,  8288, '82de4d5e0a649c92272847c07057cc964b1ec2728b10d54ac638ae7ea6bd2dc9'],
+    [    5,  8289, '807660d5490509ff8247dcec3ddec37f612c09ed3ec1eee234de8740d8722cee'],
     [   21,  4097, 'c5c627494b5cd336a1c14bed99c442222c3eec6e25fea09b40a3b39b13fb8a28'],
     [    5, 16384, 'a06ad0756c7dc95c16314ca96b6ef8440213e22786bc79bd897bf51461e8e940'],
     [65535, 16624, 'b5fbf8d0dd5e8a8739b0bb4f8823b1dd01b3dab0cd87a6e62f883c2356ed6b3c'],

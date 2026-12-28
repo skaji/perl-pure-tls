@@ -400,13 +400,14 @@ my sub masks ($self, $count) {
     my $keep = ("\0" . ("\1" x 127)) x $count;
     my $first = ("\1" . ("\0" x 127)) x $count;
     my $row = "\0" x length($bits);
-    # Store the matrix in tiles of 32 output bits by eight input
-    # blocks. One string operation can then process 32 rows at once.
     # After tap 7 the recurrence only shifts. Advance each of eight
     # interleaved sequences in whole bytes. For i >= 15 the new first
     # byte is bits 127-i through 134-i of row 127 in every block.
     my $keep_bytes = ("\0" . ("\xff" x 15)) x $count;
     my $first_byte = ("\xff" . ("\0" x 15)) x $count;
+    # Left-pad both masks and data so a short input can always use
+    # the suffix of the same table, even across tile boundaries.
+    my $pad = "\0" x (-16 * $count % 129);
     my (@groups, @recent, @align);
     for my $i (0 .. 127) {
         my $packed;
@@ -421,17 +422,17 @@ my sub masks ($self, $count) {
                     |. (substr($last_row, int($offset / 8)) &. $first_byte);
         }
         $recent[$i % 8] = $packed;
-        my $group = $groups[int($i / 32)] //= [];
+        my $group = $groups[int($i / 64)] //= [];
         my $j = 0;
-        $group->[$j++] .= $_ for unpack '(a128)*', $packed;
+        $group->[$j++] .= $_ for unpack '(a129)*', $pad . $packed;
     }
-    # Each tile contains 32 mask rows and 128 input columns. Rotate
-    # column c by c rows, in five masked shifts. Append one zero to
-    # each row so byte 129*r+c now belongs to output bit (r+c) % 32.
-    # This keeps the 32 accumulators consecutive after folding.
-    for my $step (1, 2, 4, 8, 16) {
-        my $mask = (("\0" x $step) . ("\xff" x $step)) x (2048 / $step);
-        my $shift = 128 * $step;
+    # Rotate each column c by c rows in a 64-row, 129-byte tile.
+    # Since 129 mod 64 is one, byte 129*r+c now contributes to
+    # output bit (r+c) % 64. Column 128 needs no rotation.
+    for my $step (1, 2, 4, 8, 16, 32) {
+        my $stripe = ("\0" x $step) . ("\xff" x $step);
+        my $mask = (($stripe x (64 / $step)) . "\0") x 64;
+        my $shift = 129 * $step;
         for my $r (@groups) {
             for my $m ($r->@*) {
                 my $rot = substr($m, $shift) . substr($m, 0, $shift);
@@ -439,37 +440,41 @@ my sub masks ($self, $count) {
             }
         }
     }
-    for my $r (@groups) {
-        $_ = pack '(a129)*', unpack '(a128)*', $_ for $r->@*;
-    }
     return { groups => \@groups, width => $count * 16 };
 }
 
 my sub batch ($table, $data) {
-    $data = ("\0" x (-length($data) % 128)) . $data;
-    # Match the mask tile's 129-byte stride. Repeating a chunk 32
-    # times pairs every input column with each output bit once.
-    my @v = map { scalar ($_ . "\0") x 32 } unpack '(a128)*', $data;
-    my $out = '';
-    for my $r ($table->{groups}->@*) {
-        my $k = $r->@* - @v;
-        my $x = '';
-        my $i = 0;
-        while ($i + 4 <= @v) {
-            $x = $x ^. ($r->[$k++] &. $v[$i++])
-                ^. ($r->[$k++] &. $v[$i++])
-                ^. ($r->[$k++] &. $v[$i++])
-                ^. ($r->[$k++] &. $v[$i++]);
-        }
-        $x = $x ^. ($r->[$k++] &. $v[$i++]) while $i < @v;
-        # Fold 129 groups of 32 bytes. Merge the final group into
-        # the first before halving the remaining 128 groups.
-        $x ^.= substr($x, $_, $_) for 4096, 2048, 1024, 512, 256, 128, 64, 32;
-        $out .= substr($x, 0, 32);
+    $data = ("\0" x (-length($data) % 129)) . $data;
+    # Reuse one expanded chunk across both halves of the output.
+    my @chunks = unpack '(a129)*', $data;
+    my ($upper, $lower) = $table->{groups}->@*;
+    my $i = $upper->@* - @chunks;
+    my ($hi, $lo) = ('', '');
+    for (@chunks) {
+        my $v = $_ x 64;
+        $hi = $hi ^. ($upper->[$i] &. $v);
+        $lo = $lo ^. ($lower->[$i] &. $v);
+        ++$i;
     }
-    $out = unpack 'b*', $out;
-    $out ^.= substr($out, $_) for 4, 2, 1;
-    return pack 'B*', join '', unpack '(a1x7)*', $out;
+    # Fold 129 groups of 64 bytes. Merge the final group into the
+    # first before halving the remaining 128 groups.
+    my $out = '';
+    for my $x ($hi, $lo) {
+        $x ^.= substr($x, $_, $_) for 8192, 4096, 2048, 1024, 512, 256, 128, 64;
+        $out .= substr($x, 0, 64);
+    }
+    # Fold each byte's parity into its least significant bit. The
+    # three shifts move at most seven bits in total, so neighboring
+    # bytes cannot affect these bits. B* uses just the low bit of
+    # each input byte. Use a native integer on either Perl width.
+    use integer;
+    my @words = unpack 'j*', $out;
+    for (@words) {
+        $_ ^= $_ >> 4;
+        $_ ^= $_ >> 2;
+        $_ ^= $_ >> 1;
+    }
+    return pack 'B*', pack 'j*', @words;
 }
 
 sub _ghash ($self, $aad, $ciphertext) {

@@ -933,3 +933,24 @@ suites and all batch sizes. Separate Node.js cases covered padding,
 fragmented controls, KeyUpdate inside a batch and corruptions in each
 lane on 5.24 and 5.44. The ordinary suite passed 1,025 assertions, and
 the HTTP::Tiny fork passed its 544 offline assertions.
+
+## 2026-12-29 — Share GHASH input across two sets of 64 output bits
+
+Each 129-byte input chunk now expands once for both halves of the
+authentication result. Left-padding the mask rows and data to a multiple
+of 129 bytes removes a packing pass during setup. The largest table
+still contains 1,073,280 mask bytes. The batch loop needs one expanded
+8,256-byte chunk at a time. Fold the resulting 128 byte parities with
+native integer shifts, then use the low bit of every byte in wire order.
+
+On an M2 with Perl 5.44.0, isolated warmed GHASH at 4,097 bytes took
+about 48–51 µs instead of 63 µs. At 16,385 bytes it took about
+174–189 µs instead of 218 µs. Expanding all chunks into an array had
+similar speed but needed over 500 KiB of temporary strings.
+
+Added independent test cases crossing chunk and table boundaries.
+Both Perl 5.24.4 and 5.44.0 matched Node.js seal and open for all 16,625
+lengths and 1,024 mixed-key records and rejected all 4,096 mutations.
+The i686 QEMU run and both threaded Perls passed 298 AES, record and
+X25519 assertions. The macOS offline suite passed 1,037 assertions on
+stock HTTP::Tiny and 1,080 with the fork on Perl 5.44.0.
