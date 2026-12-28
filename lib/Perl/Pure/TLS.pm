@@ -200,8 +200,14 @@ Perl::Pure::TLS - Experimental TLS 1.3 client for Unix and Windows
 This experimental client requires Perl 5.24 or later and a trusted PEM root
 bundle. Unix uses C</dev/urandom> and core modules. On Windows, use Strawberry
 Perl with L<Win32::API> for C<BCryptGenRandom> and L<Mozilla::CA> for the
-default bundle. It negotiates TLS 1.3 with X25519, AES-128-GCM,
-SHA-256 and RSA server authentication. It offers HTTP/1.1 via ALPN.
+default bundle.
+
+It offers TLS 1.3 and HTTP/1.1 via ALPN. Key exchange uses X25519 or P-256
+after a HelloRetryRequest. Cipher suites in preference order are
+C<TLS_CHACHA20_POLY1305_SHA256>, C<TLS_AES_128_GCM_SHA256> and
+C<TLS_AES_256_GCM_SHA384>. Server authentication uses ECDSA with P-256 or
+P-384, or RSA-PSS with an RSA key of 2048 to 4096 bits. Certificate chains
+may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
 The other modules in this distribution are implementation details.
 
 =head1 METHODS
@@ -224,7 +230,10 @@ C<ca_file> is optional. The client checks an explicit path first, then
 C<SSL_CERT_FILE>, then L<Mozilla::CA> on Windows or common system bundle
 locations on Unix. It does not use the Windows certificate store. An unreadable
 configured file is an error. C<Perl::Pure::TLS-E<gt>ca_file($path)> returns
-the selected path. Verification cannot be disabled.
+the selected path. Verification cannot be disabled. Keep the CA bundle and
+this module current. The module rejects eight compromised eMudhra intermediate
+public keys even with older bundles. It does not fetch revocation updates
+or inherit browser or platform distrust policies.
 
 C<timeout> sets an I/O deadline in seconds for each operation, default 60.
 C<< $tls->timeout($seconds) >> changes it. The client temporarily uses
@@ -246,7 +255,8 @@ The caller must encode character data first.
 =head2 shutdown
 
 Send close_notify without closing the socket. Reads may continue.
-The client handles peer KeyUpdate messages and discards session tickets.
+The client handles peer KeyUpdate messages, rotates its own sending keys
+before the record limit and discards session tickets.
 
 =head2 version
 
@@ -266,9 +276,11 @@ must also check socket readiness and the connection's origin before reuse.
 
 Methods throw on errors. Discard the connection after a protocol, transport
 or authentication error. The client does not send fatal alerts on every
-error. It supports a limited RSA certificate profile and does not check
-revocation. It does not support TLS 1.2, ECDSA, HelloRetryRequest, session
-resumption or client certificates. No constant-time guarantee or independent
-security audit is available. Do not use this module to protect sensitive data.
+error. It supports a subset of X.509 and does not check CRLs or OCSP.
+It sends an empty certificate list when asked for client authentication.
+Servers requiring a client certificate cannot be used. TLS 1.2, session
+resumption and 0-RTT are unsupported. No constant-time guarantee or
+independent security audit is available. Do not use this module to protect
+sensitive data.
 
 =cut

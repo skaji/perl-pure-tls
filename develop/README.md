@@ -85,7 +85,36 @@ long-lived private key handles ephemeral secrets and traffic keys. Avoid secret-
 dependent branches and memory access. Perl's scalar conversions, allocations
 and arithmetic make constant-time guarantees difficult. Document limitations
 before recommending any deployment. See [RFC 7748 §5.1](https://www.rfc-editor.org/rfc/rfc7748#section-5.1)
-and [RFC 8446 Appendix C](https://www.rfc-editor.org/rfc/rfc8446#appendix-C).
+and [RFC 9846 Appendix C](https://www.rfc-editor.org/rfc/rfc9846.html#appendix-C).
+
+## Maintaining the distrust list
+
+`Distrust.pm` rejects a small set of compromised public keys. Apply this
+check to every certificate supplied by the peer and to each potential
+anchor in the local PEM file. A blocked local anchor is skipped. A blocked
+peer certificate fails the handshake. Keep the CA bundle current as well.
+This list has no online updater and does not cover general revocation or
+the time-dependent trust policies of platform root stores.
+
+For each addition, document the incident and the affected public keys,
+verify the original certificate fingerprint against the issuer's list,
+then compare the SPKI digest with an independent published source.
+The digest covers the DER SubjectPublicKeyInfo including its algorithm
+identifier. For example, given a verified public CA certificate in
+`intermediate.crt`, the following commands reproduce the entry and its
+public test fixture.
+
+```sh
+openssl x509 -in intermediate.crt -noout -fingerprint -sha256
+openssl x509 -in intermediate.crt -pubkey -noout |
+  openssl pkey -pubin -outform der > spki.der
+openssl dgst -sha256 spki.der
+openssl base64 -A -in spki.der
+```
+
+Update `t/distrust.t` and the development log alongside the list.
+`t/x509.t` independently checks that leaf, issuer and trust-anchor keys
+are all subject to the policy. Do not add a name-based exception.
 
 ## Working conventions
 

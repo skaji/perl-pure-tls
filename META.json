@@ -40,6 +40,7 @@
             "Exporter" : "0",
             "MIME::Base64" : "0",
             "Math::BigInt" : "0",
+            "POSIX" : "0",
             "Socket" : "0",
             "Time::HiRes" : "0",
             "Time::Local" : "0",
@@ -70,11 +71,23 @@
       "Perl::Pure::TLS::AESGCM" : {
          "file" : "lib/Perl/Pure/TLS/AESGCM.pm"
       },
+      "Perl::Pure::TLS::ChaCha20Poly1305" : {
+         "file" : "lib/Perl/Pure/TLS/ChaCha20Poly1305.pm"
+      },
+      "Perl::Pure::TLS::CipherSuite" : {
+         "file" : "lib/Perl/Pure/TLS/CipherSuite.pm"
+      },
       "Perl::Pure::TLS::Client" : {
          "file" : "lib/Perl/Pure/TLS/Client.pm"
       },
       "Perl::Pure::TLS::DER" : {
          "file" : "lib/Perl/Pure/TLS/DER.pm"
+      },
+      "Perl::Pure::TLS::Distrust" : {
+         "file" : "lib/Perl/Pure/TLS/Distrust.pm"
+      },
+      "Perl::Pure::TLS::EC" : {
+         "file" : "lib/Perl/Pure/TLS/EC.pm"
       },
       "Perl::Pure::TLS::HKDF" : {
          "file" : "lib/Perl/Pure/TLS/HKDF.pm"
