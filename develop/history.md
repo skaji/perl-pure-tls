@@ -845,3 +845,28 @@ The HTTP::Tiny offline suite passed 966 tests. Seal and open matched Node
 for all 16,625 lengths and 1,024 mixed-key examples. All 4,096 modified
 records were rejected. The 173 AES and record tests also passed on Perl
 5.24.4 and i686 Perl 5.40.1 under QEMU.
+
+## 2026-12-29 — Linux kTLS receive experiment
+
+Moved nonblocking reads and decoded record dispatch into separate methods
+so the development subclass can use recvmsg while retaining the existing
+deadline, error and post-handshake handling. Linux owns only the receive
+direction after verification and a complete record boundary.
+
+The initial median of three reused 10 MiB downloads on Linux x86-64
+6.12 (Perl 5.40.1) was 35.82 / 29.65 ms at 4 / 16 KiB server writes,
+against 47.84 / 20.72 ms with IO::Socket::SSL. On arm64 Linux 6.18.71
+(Perl 5.42.3) the medians were 9.79 / 7.87 ms against 13.86 / 6.92 ms.
+A fresh connection still paid the full Perl handshake cost. The kernel
+RX counters increased by ten per run, matching the number of test
+connections. Both ends used a local Go fixture with a verified chain.
+
+Linux 6.12 rejected a second TLS_RX and the wrapper discarded the
+connection. Linux 6.18.71 delivered queued data under the updated key.
+A KeyUpdate split after three bytes caused the kernel to stop receiving
+before the last two arrived. The experiment rejects this case explicitly.
+The socket checks passed on x86-64 including ChaCha20 (56 assertions)
+and arm64 with both AES suites (48 assertions). The Go loopback checks
+also passed on both hosts, using AES in place of ChaCha20 on the custom
+arm64 kernel without that algorithm. The normal macOS suite passed
+966 assertions with the HTTP::Tiny fork.

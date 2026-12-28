@@ -12,12 +12,14 @@ use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
 my $mode = shift // 'all';
 my $runs = shift // 5;
 my $size = shift;
+my $download = $mode eq 'download' || $mode eq 'ktls';
 die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
   . "       $0 https [runs] [short|4|16]\n"
+  . "       $0 download|ktls [runs] [short|4|16]\n"
   . "       $0 memory [contexts] [bytes]\n"
-    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|https|memory)\z/
+    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|https|download|ktls|memory)\z/
         && $runs =~ /\A(?:0|[1-9][0-9]*)\z/ && ($runs || $mode eq 'memory')
-        && (!defined($size) || ($mode eq 'https' ? $size =~ /\A(?:short|4|16)\z/
+        && (!defined($size) || ($mode eq 'https' || $download ? $size =~ /\A(?:short|4|16)\z/
             : $size =~ /\A[1-9][0-9]*\z/ && $size <= 16624));
 
 $| = 1;
@@ -54,12 +56,14 @@ my sub https () {
     my $body = pack('C*', 0 .. 255) x 40960;
     for my $case (
         ['Perl::Pure::TLS', 0x1301],
-        ['Perl::Pure::TLS', 0x1303],
+        $download ? () : (['Perl::Pure::TLS', 0x1303]),
         ['IO::Socket::SSL', 0x1301],
     ) {
         my ($backend, $id) = $case->@*;
         my $suite = cipher_suite($id)->{name};
-        say "$backend $suite";
+        my $name = $mode eq 'ktls' && $backend eq 'Perl::Pure::TLS'
+            ? 'Perl::Pure::TLS::KTLS' : $backend;
+        say "$name $suite";
         # As in t/loopback.t, restrict only this process's ClientHello.
         no warnings qw(once redefine);
         local *Perl::Pure::TLS::Wire::offered_suites = sub () { return $id };
@@ -71,7 +75,7 @@ my sub https () {
                 proxy => undef, http_proxy => undef, https_proxy => undef, timeout => 120,
             );
         };
-        for my $write (defined($size) ? ($size) : qw(short 4 16)) {
+        for my $write (defined($size) ? ($size) : $download ? (4, 16) : qw(short 4 16)) {
             my $short = $write eq 'short';
             my $target = $url . ($short ? '' : $write eq '4' ? '10m' : '10m-16k');
             my $label = $short ? 'short' : "10 MiB / $write KiB";
@@ -120,7 +124,20 @@ if ($mode eq 'memory') {
 }
 
 say "Median of $runs samples";
-if ($mode eq 'https') {
+if ($mode eq 'ktls') {
+    # Keep the checkout-only backend local to this benchmark. HTTP::Tiny
+    # continues to handle trust, deadlines and connection reuse as usual.
+    require Perl::Pure::TLS::KTLS;
+    my $connect = \&Perl::Pure::TLS::connect;
+    no warnings 'redefine';
+    local *Perl::Pure::TLS::connect = sub ($class, %args) {
+        local *Perl::Pure::TLS::connect = $connect;
+        return Perl::Pure::TLS::KTLS->connect(%args);
+    };
+    https();
+    exit;
+}
+if ($mode eq 'https' || $download) {
     https();
     exit;
 }

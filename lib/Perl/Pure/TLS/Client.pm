@@ -196,6 +196,11 @@ my sub record ($self, $type, $header, $bytes) {
         die "Unexpected plaintext TLS record $type";
     }
 
+    $self->_content($type, $bytes);
+}
+
+# The record layer has already checked protection, padding and type.
+sub _content ($self, $type, $bytes) {
     die "Interleaved handshake fragments" if length($self->{fragment}) && $type != 22;
     if ($type == 22) {
         die "Empty handshake record" unless length $bytes;

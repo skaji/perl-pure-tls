@@ -88,14 +88,21 @@ my sub flush ($self) {
     }
 }
 
+# Read one chunk in nonblocking mode. A false return asks receive()
+# to retry under the same deadline.
+sub _read_chunk ($self, $limit = 32768) {
+    my $n = sysread($self->{fh}, my $bytes, $limit);
+    return 0 if !defined($n) && retry();
+    die "TLS read failed: $!" unless defined $n;
+    die "Truncated TLS stream (missing close_notify)\n" unless $n;
+    $self->{client}->feed($bytes);
+    return 1;
+}
+
 my sub receive ($self) {
     while (1) {
         wait_for($self, 1);
-        my $n = sysread($self->{fh}, my $bytes, 32768);
-        next if !defined($n) && retry();
-        die "TLS read failed: $!" unless defined $n;
-        die "Truncated TLS stream (missing close_notify)\n" unless $n;
-        $self->{client}->feed($bytes);
+        next unless $self->_read_chunk;
         flush($self);
         return;
     }

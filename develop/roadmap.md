@@ -108,7 +108,10 @@ responses, table setup and concurrent memory use still favor it.
    and changes in record size after the first table has been built.
 2. Investigate reducing GHASH setup latency and peak memory while retaining
    arbitrary lengths, fixed cache bounds and independent KeyUpdate state.
-3. Keep comparing against independent vectors on both integer widths.
+3. Keep the [Linux kTLS experiment](README.md#linux-ktls-experiment)
+   opt-in until fragmented KeyUpdate and visibility of buffered ciphertext
+   have a reliable solution across supported kernels.
+4. Keep comparing against independent vectors on both integer widths.
    Review timing behavior separately. Passing functional tests does not
    establish constant-time execution in Perl.
 

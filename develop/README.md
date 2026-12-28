@@ -120,12 +120,49 @@ perl -Ilib develop/check-aesgcm.pl all
   The latter two download 10 MiB with 4 or 16 KiB server writes. The
   benchmark restricts the offer locally and checks the negotiated suite,
   response and connection identity.
+* `download` limits the comparison to AES-128-GCM on both backends and
+  defaults to the two 10 MiB responses. Use the same HTTP::Tiny fork,
+  Go fixture and Perl interpreter for all runs.
 * `memory` retains the requested number of independent keys after 16 seals
   each. Compare peak RSS with zero keys in a fresh process. Use
   `/usr/bin/time -v` on Linux.
 * The checker compares seal and open with Node.js. `random` varies keys,
   input lengths and associated data, and checks tamper rejection. `all`
   covers every permitted data length under one AES-128 key.
+
+### Linux kTLS experiment
+
+The checkout includes a receive-only [kernel TLS](https://docs.kernel.org/networking/tls.html)
+subclass for LP64 Linux on x86-64 and arm64. It needs a kernel with
+`CONFIG_TLS` and the negotiated cipher, and a Perl with `syscall`. It
+does not load kernel modules explicitly. No external FFI module is used.
+
+```sh
+perl -Ilib -Idevelop/lib develop/check-ktls.pl
+perl -Ilib -Idevelop/lib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl ktls 7
+```
+
+Use `check-ktls.pl require` to require successful rekeying or `reject`
+to check failure on an older kernel. Append `chacha` after the argument
+to include ChaCha20-Poly1305 where available. The default checks both
+AES suites. The HTTP benchmark offers only AES-128-GCM and uses the
+usual certificate verification. Compare `TlsRxSw` in `/proc/net/tls_stat`
+before and after the run on an otherwise idle machine.
+
+The experiment calls `Perl::Pure::TLS::KTLS->connect` instead of the
+default class. The Perl client finishes the handshake and any partial
+record before handing the receive key, IV and next sequence number to
+the kernel. The kernel authenticates records, removes padding and can
+combine multiple application records in one read. Perl processes alerts,
+session tickets and key changes. All writes remain in Perl.
+
+Use only for controlled tests. Kernel support for TLS 1.3 KeyUpdate varies.
+A failed rekey or a fragmented KeyUpdate that stalls kernel delivery ends
+the connection. The socket cannot return to ciphertext reads. Close it
+on every failure. The kernel can also hide partial records from user
+space, so the same record counting and idle checks cannot be guaranteed.
+The subclass is excluded from the distribution and never loaded by
+default.
 
 ## Reproduce the integration tests
 
