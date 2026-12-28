@@ -69,6 +69,9 @@ jobs:
       - run: perl -MWin32::API -MMozilla::CA -e "print Mozilla::CA::SSL_ca_file()"
       - run: go version
       - run: prove -Ihttp-tiny/lib -lr t xt
+      - name: Test HTTP::Tiny with Strawberry Perl
+        working-directory: http-tiny
+        run: prove -I../lib -lr t
       - name: Verify public HTTPS on Windows
         if: inputs.windows_live && matrix.perl == 'runner'
         env:

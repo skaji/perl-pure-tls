@@ -187,3 +187,23 @@ truncation and clean shutdown. The separate live step passed all 11 checks
 with SSL_CERT_FILE unset. GitHub returned 200 and Google returned 301
 followed by 200 at www.google.com. Neither IO::Socket::SSL nor Net::SSLeay
 was loaded by the opt-in client.
+
+Strawberry Perl 5.24.4.1 defines CLOCK_MONOTONIC even though calling
+clock_gettime raises an exception. The socket wrapper now probes a real
+clock read before selecting that source and uses Time::HiRes::time when
+the monotonic clock is unavailable. On those systems, changes to the
+system clock can affect I/O deadlines.
+
+The [5.24.4.1 x64 run](https://github.com/skaji/perl-pure-tls/actions/runs/52279906098)
+passed 465 offline checks and all 544 HTTP::Tiny tests. Its default SSL
+backend lacked TLS 1.3, so the four comparison checks in xt/default.t
+were skipped. All 11 live checks passed with SSL_CERT_FILE pointing to
+the hosted runner's newer Strawberry Perl CA bundle. The
+[5.42.0.1 x64 job](https://github.com/skaji/perl-pure-tls/actions/runs/52279594030/job/161676293193)
+also passed the 544 HTTP::Tiny tests. Windows CI covers both distributions
+and only makes public requests on explicit dispatch.
+
+Unix regression checks passed on macOS 5.24.4 and 5.44.0 and Linux 5.42.3.
+The Go helper also passed the local Go lint script in a temporary module.
+Windows support does not change the experimental TLS profile or add system
+certificate store integration.
