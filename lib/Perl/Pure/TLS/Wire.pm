@@ -5,7 +5,8 @@ use experimental qw(lexical_subs signatures);
 package Perl::Pure::TLS::Wire;
 
 use Exporter 'import';
-our @EXPORT_OK = qw(message client_hello server_key
+use Perl::Pure::TLS::CipherSuite qw(cipher_suite offered_suites);
+our @EXPORT_OK = qw(message client_hello server_hello
                     check_extensions certificates signature check_ticket);
 
 # Consume a bounded field, then parse its contents separately so a bad
@@ -44,43 +45,73 @@ sub message ($type, $body) {
 }
 
 my sub extension ($id, $value) {
+    die "Oversized TLS extension" if length($value) > 65535;
     return pack('n n/a*', $id, $value);
 }
 
-my $http = pack('n C/a*', 9, 'http/1.1');
+my sub list16 (@ids) { return pack('n/a*', pack('n*', @ids)) }
 
-sub client_hello ($random, $public, $sni) {
+my $http = pack('n C/a*', 9, 'http/1.1');
+my $retry_random = pack 'H*', 'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c';
+my @signatures = (0x0403, 0x0503, 0x0804, 0x0805, 0x0806);
+my @cert_signatures = (@signatures, 0x0401, 0x0501, 0x0601);
+
+sub client_hello ($random, $public, $sni, $group = 29, $cookie = undef) {
     my $ext = '';
     if (defined $sni) {
         my $name = pack('C n/a*', 0, $sni);
         $ext .= extension(0, pack('n/a*', $name));
     }
     $ext .= extension(43, pack('Cn', 2, 0x0304));          # TLS 1.3
-    $ext .= extension(10, pack('nn', 2, 29));              # x25519
-    $ext .= extension(51, pack('nn n/a*', 36, 29, $public));
-    $ext .= extension(13, pack('n*', 6, 0x0804, 0x0401, 0x0501));
+    $ext .= extension(10, list16(29, 23));                 # X25519, P-256
+    $ext .= extension(51, pack('n/a*', pack('n n/a*', $group, $public)));
+    $ext .= extension(13, list16(@signatures));
+    $ext .= extension(50, list16(@cert_signatures));       # PKCS#1 only in certificates
     $ext .= extension(16, $http);
+    $ext .= extension(44, pack('n/a*', $cookie)) if defined $cookie;
+    die "Oversized ClientHello extensions" if length($ext) > 65535;
 
-    # Empty legacy session ID, TLS_AES_128_GCM_SHA256 and null compression.
-    return message(1, pack('n a32 C nn CC n/a*', 0x0303, $random, 0,
-        2, 0x1301, 1, 0, $ext));
+    # Empty legacy session ID and null compression.
+    return message(1, pack('n a32 C', 0x0303, $random, 0)
+        . list16(offered_suites()) . pack('CC n/a*', 1, 0, $ext));
 }
 
-sub server_key ($body) {
+sub server_hello ($body, $group = 29, $retry_suite = undef) {
     die "Invalid legacy version" unless uint(\$body, 2) == 0x0303;
-    my $random = take(\$body, 32);
-    die "HelloRetryRequest is unsupported" if unpack('H*', $random) eq
-        'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c';
+    my $retry = take(\$body, 32) eq $retry_random;
+    die "Second HelloRetryRequest" if $retry && $retry_suite;
     die "Unexpected session ID" if length vector(\$body, 1);
-    die "Unsupported TLS cipher suite" unless uint(\$body, 2) == 0x1301;
+    my $suite = cipher_suite(uint(\$body, 2));
+    die "Changed cipher suite after HelloRetryRequest" if $retry_suite && $retry_suite->{id} != $suite->{id};
     die "Unsupported TLS compression" if uint(\$body, 1);
     my %ext = extensions(\$body);
     end_of($body);
     die "Expected TLS 1.3" unless (delete($ext{43}) // '') eq "\x03\x04";
-    my $share = delete($ext{51}) // '';
+    my $share = delete $ext{51};
+    if ($retry) {
+        # A cookie-only retry must keep the X25519 share. Otherwise the
+        # server must request the one other group we advertised.
+        my $cookie = delete $ext{44};
+        die "Unexpected HelloRetryRequest extension" if keys %ext;
+        die "Empty HelloRetryRequest" unless defined($share) || defined($cookie);
+        if (defined $share) {
+            die "Invalid HelloRetryRequest group" unless $share eq pack('n', 23);
+            $group = 23;
+        }
+        if (defined $cookie) {
+            my $value = vector(\$cookie, 2);
+            end_of($cookie);
+            die "Empty HelloRetryRequest cookie" unless length $value;
+            $cookie = $value;
+        }
+        return { retry => 1, suite => $suite, group => $group, cookie => $cookie };
+    }
     die "Unexpected ServerHello extension" if keys %ext;
-    die "Expected X25519 key share" unless length($share) == 36 && take(\$share, 4) eq "\0\x1d\0\x20";
-    return $share;
+    die "Unexpected ServerHello group" unless defined($share) && uint(\$share, 2) == $group;
+    my $peer = vector(\$share, 2);
+    end_of($share);
+    die "Invalid server key share" unless length($peer) == ($group == 29 ? 32 : 65);
+    return { suite => $suite, group => $group, peer => $peer };
 }
 
 sub check_extensions ($body, $sent_sni) {
@@ -118,10 +149,12 @@ sub certificates ($body) {
 }
 
 sub signature ($body) {
-    die "Expected RSA-PSS with SHA-256" unless uint(\$body, 2) == 0x0804;
+    my $scheme = uint(\$body, 2);
+    die "Unsupported CertificateVerify scheme" unless grep { $_ == $scheme } @signatures;
     my $sig = vector(\$body, 2);
     end_of($body);
-    return $sig;
+    die "Empty CertificateVerify signature" unless length $sig;
+    return ($sig, $scheme);
 }
 
 sub check_ticket ($body) {

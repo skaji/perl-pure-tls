@@ -5,7 +5,8 @@ use experimental qw(lexical_subs signatures);
 use Test::More;
 use Digest::SHA ();
 use Perl::Pure::TLS::Client;
-use Perl::Pure::TLS::Wire qw(message client_hello server_key check_extensions certificates signature check_ticket);
+use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
+use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions certificates signature check_ticket);
 use lib 't/lib';
 use Trace;
 
@@ -26,7 +27,7 @@ my sub state ($name, %options) {
     return bless {
         state => $name, idle => 0, wire => '', fragment => '',
         plaintext => '', outgoing => '', sent_sni => 1,
-        transcript => Digest::SHA->new(256)->add($v{ch}),
+        group => 29,
         %options,
     }, 'Perl::Pure::TLS::Client';
 }
@@ -36,21 +37,21 @@ is ord($hello), 1, 'ClientHello';
 like $hello, qr/example\.org/, 'includes SNI';
 like $hello, qr{http/1\.1}, 'offers HTTP/1.1';
 my $sh = substr($v{sh}, 4);
-is server_key($sh), $v{peer}, 'server key from ServerHello';
+is server_hello($sh)->{peer}, $v{peer}, 'server key from ServerHello';
 for my $n (0 .. length($sh) - 1) {
-    ok !eval { server_key(substr($sh, 0, $n)); 1 }, "truncated ServerHello at $n";
+    ok !eval { server_hello(substr($sh, 0, $n)); 1 }, "truncated ServerHello at $n";
 }
 for my $case (
     [0, 0, qr/version/], [34, 1, qr/session/], [35, 0, qr/cipher/], [37, 1, qr/compression/],
 ) {
     my $bad = $sh;
     substr($bad, $case->[0], 1) = chr($case->[1]);
-    rejected sub { server_key($bad) }, $case->[2], 'reject inconsistent ServerHello';
+    rejected sub { server_hello($bad) }, $case->[2], 'reject inconsistent ServerHello';
 }
 my $retry = $sh;
 substr($retry, 2, 32) = pack 'H*', 'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c';
-rejected sub { server_key($retry) }, qr/HelloRetryRequest/, 'unsupported retry';
-rejected sub { server_key($sh . 'x') }, qr/trailing/, 'no bytes after extensions';
+rejected sub { server_hello($retry) }, qr/HelloRetryRequest/, 'retry must name a new group';
+rejected sub { server_hello($sh . 'x') }, qr/trailing/, 'no bytes after extensions';
 for my $case (
     ["\0\0\0\0" x 2, qr/Duplicate/],
     [pack('nn', 43, 0), qr/Unexpected/],
@@ -61,10 +62,10 @@ for my $case (
     rejected sub { check_extensions(pack('n/a*', $case->[0]), 0) }, $case->[1], 'invalid extension';
 }
 rejected sub { certificates("\0" x 4) }, qr/Missing/, 'empty chain';
-rejected sub { signature("\4\1\0\0") }, qr/RSA-PSS/, 'no PKCS#1 v1.5 for CertificateVerify';
+rejected sub { signature("\4\1\0\0") }, qr/CertificateVerify/, 'no PKCS#1 v1.5 for CertificateVerify';
 rejected sub { check_ticket("\0" x 13) }, qr/Empty/, 'empty ticket';
 
-my $client = state('ServerHello', private => $v{private});
+my $client = state('ServerHello', private => $v{private}, first => { hello => $v{ch} });
 rejected sub { $client->write('x') }, qr/not writable/, 'no early data';
 my $wire = raw(20, "\1") . raw(22, substr($v{sh}, 0, 1)) . raw(22, substr($v{sh}, 1)) . raw(20, "\1");
 $client->feed($_) for split //, $wire;
@@ -83,7 +84,7 @@ rejected sub { $client->feed('') }, qr/failed/, 'failure is terminal';
 # 1024-bit example certificate is outside our supported certificate profile.
 my sub before_finished () {
     my $transcript = Digest::SHA->new(256)->add($v{ch}, $v{sh}, substr($v{flight}, 0, -36));
-    return state('Finished', transcript => $transcript, master => $v{master},
+    return state('Finished', suite => cipher_suite(0x1301), transcript => $transcript, master => $v{master},
         client_hs => $v{c_hs}, server_hs => $v{s_hs},
         reader => $class->new($v{s_hs}), writer => $class->new($v{c_hs}));
 }

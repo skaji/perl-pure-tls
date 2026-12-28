@@ -6,11 +6,12 @@ package Perl::Pure::TLS::Client;
 
 use experimental qw(bitwise);
 use Digest::SHA ();
+use Perl::Pure::TLS::EC ();
 use Perl::Pure::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
 use Perl::Pure::TLS::PKIX ();
 use Perl::Pure::TLS::Random ();
 use Perl::Pure::TLS::Record;
-use Perl::Pure::TLS::Wire qw(message client_hello server_key check_extensions certificates signature check_ticket);
+use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions certificates signature check_ticket);
 use Perl::Pure::TLS::X25519 ();
 use Perl::Pure::TLS::X509 ();
 
@@ -19,13 +20,15 @@ sub new ($class, $hostname, $ca_file) {
     my $sni = $kind eq 'dns' ? $name : undef;
     utf8::downgrade($sni) if defined $sni;
     my ($random, $private) = unpack('a32a32', Perl::Pure::TLS::Random::bytes(64));
-    my $hello = client_hello($random, Perl::Pure::TLS::X25519::public_key($private), $sni);
+    my $public = Perl::Pure::TLS::X25519::public_key($private);
+    my $hello = client_hello($random, $public, $sni);
     return bless {
         hostname   => $hostname,
         ca_file    => $ca_file,
         sent_sni   => defined $sni,
         private    => $private,
-        transcript => Digest::SHA->new(256)->add($hello),
+        group      => 29,
+        first      => { random => $random, public => $public, sni => $sni, hello => $hello },
         state      => 'ServerHello',
         wire       => '',
         fragment   => '',
@@ -46,28 +49,57 @@ sub idle ($self) {
         && !length($self->{wire}) && !length($self->{fragment}) && !length($self->{outgoing});
 }
 
-my sub install_handshake_keys ($self, $body) {
-    my $peer = server_key($body);
-    my $shared = Perl::Pure::TLS::X25519::shared_secret(delete($self->{private}), $peer);
-    my $secret = handshake_secret($shared);
+my sub retry_hello ($self, $first, $reply, $raw) {
+    my $transcript = $self->{transcript};
+    # RFC 9846 section 4.1. Replace ClientHello1 with message_hash.
+    my $hash = $transcript->digest;
+    $transcript->add(message(254, $hash), $raw);
+    my $public = $first->{public};
+    if ($reply->{group} == 23) {
+        ($self->{private}, $public) = Perl::Pure::TLS::EC::generate();
+        $self->{group} = 23;
+    }
+    my $hello = client_hello($first->{random}, $public, $first->{sni}, $self->{group}, $reply->{cookie});
+    $transcript->add($hello);
+    # A long cookie can push ClientHello2 past the plaintext record limit.
+    while (length $hello) {
+        $self->{outgoing} .= pack('C n n/a*', 22, 0x0303, substr($hello, 0, 16384, ''));
+    }
+}
+
+my sub receive_hello ($self, $body, $raw) {
+    my $reply = server_hello($body, $self->{group}, $self->{suite});
+    my $suite = $self->{suite} = $reply->{suite};
+    # Only now do we know which hash to use for the transcript.
+    if (my $first = delete $self->{first}) {
+        $self->{transcript} = Digest::SHA->new($suite->{bits})->add($first->{hello});
+        return retry_hello($self, $first, $reply, $raw) if $reply->{retry};
+    }
+    $self->{transcript}->add($raw);
+    my $private = delete $self->{private};
+    my $shared = $self->{group} == 23
+        ? Perl::Pure::TLS::EC::shared_secret($private, $reply->{peer})
+        : Perl::Pure::TLS::X25519::shared_secret($private, $reply->{peer});
+    my $secret = handshake_secret($shared, $suite->{bits});
     my $hash = $self->{transcript}->clone->digest;
     $self->{master} = master_secret($secret);
     $self->{client_hs} = expand_label($secret, 'c hs traffic', $hash);
     $self->{server_hs} = expand_label($secret, 's hs traffic', $hash);
-    $self->{reader} = Perl::Pure::TLS::Record->new($self->{server_hs});
-    $self->{writer} = Perl::Pure::TLS::Record->new($self->{client_hs});
+    $self->{reader} = Perl::Pure::TLS::Record->new($self->{server_hs}, $suite);
+    $self->{writer} = Perl::Pure::TLS::Record->new($self->{client_hs}, $suite);
+    $self->{state} = 'EncryptedExtensions';
 }
 
 my sub finish_handshake ($self, $body, $before) {
     my $expected = finished(delete($self->{server_hs}), $before);
-    die "Invalid server Finished" if length($body) != 32 || unpack('%32C*', $body ^. $expected);
+    die "Invalid server Finished" if length($body) != length($expected) || unpack('%32C*', $body ^. $expected);
     my $hash = delete($self->{transcript})->digest;
     my $response = message(20, finished(delete($self->{client_hs}), $hash));
     $self->{outgoing} .= $self->{writer}->seal(22, $response);
 
     my $master = delete $self->{master};
-    $self->{reader} = Perl::Pure::TLS::Record->new(expand_label($master, 's ap traffic', $hash));
-    $self->{writer} = Perl::Pure::TLS::Record->new(expand_label($master, 'c ap traffic', $hash));
+    $self->{reader} = Perl::Pure::TLS::Record->new(expand_label($master, 's ap traffic', $hash), $self->{suite});
+    $self->{writer} = Perl::Pure::TLS::Record->new(expand_label($master, 'c ap traffic', $hash), $self->{suite});
     $self->{state} = 'connected';
 }
 
@@ -108,12 +140,13 @@ my sub handshake ($self, $bytes) {
             next;
         }
 
+        if ($type == 2) {
+            receive_hello($self, $body, $raw);
+            next;
+        }
         my $before = $self->{transcript}->clone->digest;
         $self->{transcript}->add($raw);
-        if ($type == 2) {
-            install_handshake_keys($self, $body);
-            $self->{state} = 'EncryptedExtensions';
-        } elsif ($type == 8) {
+        if ($type == 8) {
             check_extensions($body, $self->{sent_sni});
             $self->{state} = 'Certificate';
         } elsif ($type == 11) {
