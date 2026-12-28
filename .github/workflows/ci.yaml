@@ -47,6 +47,11 @@ jobs:
       - run: /usr/bin/prove -lr t
   test-windows:
     runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        perl: ['5.24', 'runner']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
@@ -55,12 +60,17 @@ jobs:
           ref: 711cb591348ab458fc7eaba95d767787bfbb562a
           path: http-tiny
           persist-credentials: false
+      - uses: shogo82148/actions-setup-perl@v1
+        if: matrix.perl != 'runner'
+        with:
+          distribution: strawberry
+          perl-version: ${{ matrix.perl }}
       - run: perl -V
       - run: perl -MWin32::API -MMozilla::CA -e "print Mozilla::CA::SSL_ca_file()"
       - run: go version
       - run: prove -Ihttp-tiny/lib -lr t xt
       - name: Verify public HTTPS on Windows
-        if: inputs.windows_live
+        if: inputs.windows_live && matrix.perl == 'runner'
         env:
           PURE_TLS_LIVE: 1
         run: |

@@ -13,6 +13,20 @@
       "version" : 2
    },
    "name" : "Perl-Pure-TLS",
+   "optional_features" : {
+      "windows" : {
+         "description" : "Native Windows entropy and default trust bundle from Strawberry Perl",
+         "prereqs" : {
+            "runtime" : {
+               "requires" : {
+                  "Mozilla::CA" : "0",
+                  "Win32" : "0",
+                  "Win32::API" : "0.84"
+               }
+            }
+         }
+      }
+   },
    "prereqs" : {
       "configure" : {
          "requires" : {

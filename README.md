@@ -39,6 +39,20 @@ perl -Ilib -I"$HTTP_TINY/lib" -MHTTP::Tiny -e '
 '
 ```
 
+On Windows, run the same check in PowerShell from this checkout with the
+fork in a sibling directory. This invokes the live test and follows the
+Google redirect separately.
+
+```powershell
+$previous = $env:PURE_TLS_LIVE
+try {
+    $env:PURE_TLS_LIVE = '1'
+    prove -I../HTTP-Tiny/lib -lv xt/live.t
+} finally {
+    $env:PURE_TLS_LIVE = $previous
+}
+```
+
 The fork keeps its existing IO::Socket::SSL default. The opt-in backend
 requires verification and accepts only `SSL_ca_file` in `SSL_options`.
 To choose a bundle, set `SSL_options => { SSL_ca_file => $file }` or
@@ -74,7 +88,7 @@ prove -I"$HTTP_TINY/lib" -lr t xt
 PURE_TLS_LIVE=1 prove -I"$HTTP_TINY/lib" -lv xt/live.t
 ```
 
-Only the last command contacts public sites. The loopback tests use Go 1.18+
+Of these three commands, only the last contacts public sites. The loopback tests use Go 1.18+
 when available in a source checkout. The published test vectors and
 certificate fixtures run without Go. See the [development notes](develop/README.md)
 for protocol details, test coverage, limitations and reproduction commands.

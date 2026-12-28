@@ -68,6 +68,11 @@ X25519 vector. Published vectors and the signed X.509 fixtures run without
 Go. Regenerate the latter with `go run t/x509/generate.go` only when
 changing the fixtures. The keys are freshly generated each time.
 
+For native Windows, use the [PowerShell example](../README.md#try-it-with-httptiny)
+or select the `windows_live` input in the CI workflow. The latter removes
+`SSL_CERT_FILE` for the live step so it also exercises the Strawberry Perl
+bundle. Pushes and pull requests run local checks only.
+
 The live test deliberately ignores proxies and verifies both the backend
 and the server identity. It checks the first HTTP response separately from
 following Google's redirect. Site results can change.
