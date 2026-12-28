@@ -6,30 +6,19 @@ package Perl::Pure::TLS::Client;
 
 use experimental qw(bitwise);
 use Digest::SHA ();
-use Errno qw(EINTR);
 use Perl::Pure::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
 use Perl::Pure::TLS::PKIX ();
+use Perl::Pure::TLS::Random ();
 use Perl::Pure::TLS::Record;
 use Perl::Pure::TLS::Wire qw(message client_hello server_key check_extensions certificates signature check_ticket);
 use Perl::Pure::TLS::X25519 ();
 use Perl::Pure::TLS::X509 ();
 
-my sub random_bytes ($size) {
-    open my $fh, '<:raw', '/dev/urandom' or die "Cannot open /dev/urandom: $!";
-    my $buf = '';
-    while (length($buf) < $size) {
-        my $n = sysread($fh, $buf, $size - length($buf), length($buf));
-        next if !defined($n) && $! == EINTR;
-        die "Cannot read /dev/urandom" unless $n;
-    }
-    return $buf;
-}
-
 sub new ($class, $hostname, $ca_file) {
     my ($kind, $name) = Perl::Pure::TLS::PKIX::identity($hostname);
     my $sni = $kind eq 'dns' ? $name : undef;
     utf8::downgrade($sni) if defined $sni;
-    my ($random, $private) = unpack('a32a32', random_bytes(64));
+    my ($random, $private) = unpack('a32a32', Perl::Pure::TLS::Random::bytes(64));
     my $hello = client_hello($random, Perl::Pure::TLS::X25519::public_key($private), $sni);
     return bless {
         hostname   => $hostname,

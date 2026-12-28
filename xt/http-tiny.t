@@ -8,7 +8,6 @@ use lib 't/lib';
 use Loopback;
 
 plan skip_all => 'Put the HTTP::Tiny fork first in PERL5LIB' unless HTTP::Tiny->can('SSL_backend');
-plan skip_all => 'Requires /dev/urandom' unless -r '/dev/urandom';
 my $server = Loopback->start;
 my $url = $server->url;
 my $peer = '127.0.0.1';

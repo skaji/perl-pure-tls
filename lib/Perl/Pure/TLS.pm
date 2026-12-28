@@ -12,6 +12,10 @@ our $TRIAL = 1;
 
 sub ca_file ($class, $path = undef) {
     $path //= $ENV{SSL_CERT_FILE};
+    if (!defined($path) && $^O eq 'MSWin32') {
+        require Mozilla::CA;
+        $path = Mozilla::CA::SSL_ca_file() // die "No Mozilla CA bundle found";
+    }
     if (defined $path) {
         die "Unreadable TLS CA file" unless !ref($path) && -f $path && -r _;
         return $path;

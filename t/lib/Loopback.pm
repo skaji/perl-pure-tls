@@ -12,13 +12,15 @@ use JSON::PP qw(decode_json);
 use Test::More ();
 
 sub start ($class) {
-    Test::More::plan(skip_all => 'the TLS client requires /dev/urandom') unless -r '/dev/urandom';
+    Test::More::plan(skip_all => 'the TLS client requires /dev/urandom on Unix')
+        unless $^O eq 'MSWin32' || -r '/dev/urandom';
     my $source = File::Spec->rel2abs(
         File::Spec->catfile(dirname(__FILE__), '..', '..', 'develop', 'server.go')
     );
     Test::More::plan(skip_all => 'loopback fixture requires a source checkout') unless -f $source;
+    my $exe = $^O eq 'MSWin32' ? 'go.exe' : 'go';
     Test::More::plan(skip_all => 'Go is required for the loopback fixture')
-        unless grep { -x File::Spec->catfile($_, 'go') } File::Spec->path;
+        unless grep { -x File::Spec->catfile($_, $exe) } File::Spec->path;
 
     my $dir = File::Temp->newdir;
     my $ca = File::Spec->catfile($dir, 'ca.pem');
@@ -26,12 +28,12 @@ sub start ($class) {
     local $ENV{GOTOOLCHAIN} = 'local';
     local $ENV{GOPROXY} = 'off';
     local $ENV{GOWORK} = 'off';
-    open my $go, '-|', 'go', 'version' or die "Cannot run go version: $!";
+    open my $go, '-|', $exe, 'version' or die "Cannot run go version: $!";
     my $version = <$go> // die "Cannot determine Go version";
     close $go or die "go version failed";
     Test::More::plan(skip_all => 'Go 1.18 or later is required for the loopback fixture')
         if $version =~ /\bgo1\.(\d+)/ && $1 < 18;
-    my $pid = open2(my $reader, my $writer, 'go', 'run', $source, $ca);
+    my $pid = open2(my $reader, my $writer, $exe, 'run', $source, $ca);
     my $self = bless {
         dir => $dir, ca => $ca, pid => $pid, reader => $reader, writer => $writer,
     }, $class;

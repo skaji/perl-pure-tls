@@ -74,6 +74,9 @@
       "Perl::Pure::TLS::RSA" : {
          "file" : "lib/Perl/Pure/TLS/RSA.pm"
       },
+      "Perl::Pure::TLS::Random" : {
+         "file" : "lib/Perl/Pure/TLS/Random.pm"
+      },
       "Perl::Pure::TLS::Record" : {
          "file" : "lib/Perl/Pure/TLS/Record.pm"
       },
