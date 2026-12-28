@@ -65,12 +65,25 @@ my sub sub_bytes ($x) {
     return \@s;
 }
 
-my sub next_key ($key, $rcon) {
-    my @words = unpack '(a4)4', $key;
-    my $rotated = substr($words[3], 1) . substr($words[3], 0, 1);
-    $words[0] ^.= bytes(sub_bytes(planes($rotated))) ^. pack('C4', $rcon, 0, 0, 0);
-    $words[$_] ^.= $words[$_ - 1] for 1 .. 3;
-    return join '', @words;
+# FIPS 197, section 5.2. Expand four words at a time. AES-256 starts
+# with two round keys and uses SubWord alone between RotWord steps.
+my sub round_keys ($key) {
+    my @keys = unpack '(a16)*', $key;
+    my $width = scalar @keys;
+    my $rounds = $width == 1 ? 10 : 14;
+    my @rcon = (1, 2, 4, 8, 16, 32, 64, 128, 27, 54);
+    for my $round ($width .. $rounds) {
+        my @words = unpack '(a4)4', $keys[-$width];
+        my $last = substr($keys[-1], -4);
+        if ($round % $width == 0) {
+            $last = substr($last, 1) . substr($last, 0, 1);
+            $words[0] ^.= pack('C4', shift(@rcon), 0, 0, 0);
+        }
+        $words[0] ^.= bytes(sub_bytes(planes($last)));
+        $words[$_] ^.= $words[$_ - 1] for 1 .. 3;
+        push @keys, join '', @words;
+    }
+    return @keys;
 }
 
 my sub rotate ($s, $n) { return substr($s, $n) . substr($s, 0, $n) }
@@ -95,9 +108,17 @@ my sub mix_columns ($s, $n) {
     }
 }
 
+my sub check_key ($key) {
+    die "AES-GCM requires a 16- or 32-byte key"
+        unless defined($key) && !ref($key) && !utf8::is_utf8($key)
+            && (length($key) == 16 || length($key) == 32);
+}
+
 sub encrypt_blocks ($key, $blocks) {
-    die "AES-128 requires a 16-byte key and complete blocks"
-        unless length($key) == 16 && length($blocks) && length($blocks) % 16 == 0;
+    check_key($key);
+    die "AES-GCM requires complete blocks"
+        unless defined($blocks) && !ref($blocks) && !utf8::is_utf8($blocks)
+            && length($blocks) && length($blocks) % 16 == 0;
     my $n = length($blocks) / 16;
     # Group matching byte positions from all blocks together in row
     # order so rotations operate on whole rows of the AES state.
@@ -106,14 +127,14 @@ sub encrypt_blocks ($key, $blocks) {
     for my $pos (@order) {
         push @indices, map { 16 * $_ + $pos } 0 .. $n - 1;
     }
-    my @data = unpack 'C*', $blocks ^. ($key x $n);
+    my @keys = round_keys($key);
+    my @data = unpack 'C*', $blocks ^. ($keys[0] x $n);
     my $s = planes(pack 'C*', @data[@indices]);
-    for my $rcon (1, 2, 4, 8, 16, 32, 64, 128, 27, 54) {
+    for my $round (1 .. $#keys) {
         $s = sub_bytes($s);
         shift_rows($s, $n);
-        mix_columns($s, $n) unless $rcon == 54;
-        $key = next_key($key, $rcon);
-        my $key_planes = planes($key);
+        mix_columns($s, $n) unless $round == $#keys;
+        my $key_planes = planes($keys[$round]);
         for my $i (0 .. 7) {
             my @bits = split //, $key_planes->[$i];
             $s->[$i] ^.= join '', map { $bits[$_] x $n } @order;
@@ -165,17 +186,17 @@ my sub ghash ($h, $aad, $ciphertext) {
 }
 
 my sub check_inputs ($key, $nonce, $aad, $data, $tag_length) {
-    for ($key, $nonce, $aad, $data) {
+    check_key($key);
+    for ($nonce, $aad, $data) {
         die "AES-GCM requires byte strings" if !defined || ref || utf8::is_utf8($_);
     }
-    die "AES-128 requires a 16-byte key" if length($key) != 16;
     die "AES-GCM requires a 12-byte nonce" if length($nonce) != 12;
     die "AES-GCM authentication failed" if length($data) < $tag_length;
     die "AES-GCM input too large for a TLS record"
         if length($data) - $tag_length + 16 > 16640 || length($aad) > 65535;
 }
 
-# AES-128-GCM for TLS 1.3 records. The caller must supply a fresh
+# AES-128-GCM and AES-256-GCM for TLS 1.3 records. Supply a fresh
 # 96-bit nonce for each record under a key.
 sub seal ($key, $nonce, $aad, $plaintext) {
     check_inputs($key, $nonce, $aad, $plaintext, 0);
