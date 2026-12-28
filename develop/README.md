@@ -8,6 +8,8 @@ with a fresh identity check for each new host.
 
 The repository currently contains a module skeleton and a load test.
 [Roadmap](roadmap.md) describes the proposed implementation order.
+[Agent workflow](agents.md) explains how the lead coordinates parallel
+implementation, independent tests and integration.
 [Development log](history.md) records the initial discussion, live observations
 and commands for repeating them. Keep future decisions and experiments here
 in English. The source archive excludes `develop/`.

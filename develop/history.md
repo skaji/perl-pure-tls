@@ -88,3 +88,10 @@ covers installation boundaries, repository permissions and handoffs.
 
 Next, implement HKDF using Digest::SHA and check the RFC 5869 vectors on
 Perl 5.24 and 5.44 before adding TLS-specific labels.
+
+## 2026-12-28 — Parallel implementation and independent tests
+
+The lead will coordinate subagents using the [agent workflow](agents.md).
+The first split pairs HKDF implementation with independent RFC 5869 tests.
+The lead owns TLS-specific integration and the RFC 8448 checks. The first
+implementation task remains open.
