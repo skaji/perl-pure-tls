@@ -46,6 +46,12 @@ is ord($alice), 0x77, 'clamping preserves caller input';
 my $p_plus_9 = "\xf6" . "\xff" x 30 . "\x7f";
 is shared($alice, $p_plus_9), $alice_public, 'noncanonical coordinate reduced modulo p';
 
+# Node.js crypto.diffieHellman with two 32-byte all-ones inputs.
+# Ignoring the high bit fills every coordinate limb and gives p + 18.
+is unpack('H*', shared("\xff" x 32, "\xff" x 32)),
+    '96186d56afdbfeda62f0d07168fa8b142b3d8530e9705fd818cfd33591ea927f',
+    'reduce the largest input coordinate';
+
 for my $peer ("\0" x 32, "\1" . "\0" x 31, "\xed" . "\xff" x 30 . "\x7f") {
     eval { shared($alice, $peer) };
     like $@, qr/All-zero/, 'reject all-zero result';
