@@ -28,75 +28,114 @@ my sub bytes ($planes) {
 # NIST AES-SBOX-FWD-G113-A32-D27-AD6 (Boyar and Peralta).
 # https://github.com/usnistgov/Circuits/blob/master/data/slp/aes/old-2020/aes-sbox-fwd-g113-a32-d27-ad6.slp
 # The circuit numbers bits from the MSB, our planes from the LSB.
-# Inline gates used only once and keep the original names for the rest.
-my sub sub_bytes ($x) {
+# Use one expression for the gates to reduce interpreter overhead.
+# SubWord runs the same circuit on four bytes with no round keys.
+my sub rounds ($x, $width = 0, $keys = []) {
     my ($U0, $U1, $U2, $U3, $U4, $U5, $U6, $U7) = reverse $x->@*;
-    my $t1 = $U3 ^. $U5;
-    my $t2 = $U0 ^. $U6;
-    my $t3 = $U0 ^. $U3;
-    my $t4 = $U0 ^. $U5;
-    my $t5 = $U1 ^. $U2;
-    my $t6 = $t5 ^. $U7;
-    my $t7 = $t6 ^. $U3;
-    my $t8 = $t2 ^. $t1;
-    my $t9 = $t6 ^. $U0;
-    my $t10 = $t6 ^. $U6;
-    my $t11 = $t10 ^. $t4;
-    my $t12 = $U4 ^. $t8;
-    my $t13 = $t12 ^. $U5;
-    my $t14 = $t12 ^. $U1;
-    my $t15 = $t13 ^. $U7;
-    my $t16 = $t13 ^. $t5;
-    my $t17 = $t14 ^. $t3;
-    my $t18 = $U7 ^. $t17;
-    my $t19 = $t16 ^. $t17;
-    my $t21 = $t5 ^. $t17;
-    my $t24 = $t8 &. $t13;
-    my $t29 = $t2 &. $t21;
-    my $t34 = $t3 &. $t17;
-    my $t36 = ($t1 &. $t19) ^. $t34;
-    my $t38 = ($t4 &. $t16) ^. $t34;
-    my $t43 = ((($t11 &. $t15) ^. $t24) ^. $t14) ^. $t36;
-    my $t44 = ((($t7 &. $U7) ^. $t24) ^. $t38) ^. ($t16 ^. $t4);
-    my $t45 = ((($t10 &. $t6) ^. $t29) ^. $t36) ^. ($t2 ^. $t21);
-    my $t46 = ((($t9 &. $t18) ^. $t29) ^. $t38) ^. ($U0 ^. $t21);
-    my $t47 = $t43 ^. $t44;
-    my $t48 = $t43 &. $t45;
-    my $t49 = $t46 ^. $t48;
-    my $t51 = ($t47 &. $t49) ^. $t44;
-    my $t55 = (($t44 ^. $t48) &. ($t45 ^. $t46)) ^. $t46;
-    my $t58 = $t46 &. ($t49 ^. $t55);
-    my $t59 = $t58 ^. ($t45 ^. $t55);
-    my $t62 = $t47 ^. ($t51 &. ($t49 ^. $t58));
-    my $t63 = $t62 ^. $t59;
-    my $t64 = $t51 ^. $t55;
-    my $t65 = $t51 ^. $t62;
-    my $t66 = $t55 ^. $t59;
-    my $t67 = $t64 ^. $t63;
-    my $t68 = $t66 &. $t13;
-    my $t71 = $t65 &. $t21;
-    my $t80 = $t65 &. $t2;
-    my $t83 = $t64 &. $t3;
-    my $t86 = $t83 ^. ($t67 &. $t1);
-    my $t87 = ($t59 &. $t11) ^. $t86;
-    my $t88 = ($t66 &. $t8) ^. $t87;
-    my $t89 = $t68 ^. ($t55 &. $U7);
-    my $t91 = $t71 ^. ($t62 &. $t6);
-    my $t93 = ($t67 &. $t19) ^. $t91;
-    my $t95 = $t93 ^. (($t63 &. $t16) ^. ($t80 ^. $t89));
-    my $t99 = $t89 ^. ($t71 ^. ($t51 &. $t18));
-    my $S3 = $t88 ^. ($t91 ^. (($t59 &. $t15) ^. $t68));
-    my $t100 = ($t64 &. $t17) ^. $t93;
-    my $t101 = ($t51 &. $t9) ^. $t95;
-    my $t102 = (($t62 &. $t10) ^. $t86) ^. $t99;
-    my $S7 = ~. ($t80 ^. $t102);
-    my $S0 = $t88 ^. $t100;
-    my $S6 = ~. ($t95 ^. $t102);
-    my $S4 = $t99 ^. $S3;
-    my $S1 = ~. ($S3 ^. $t100);
-    my $S2 = ~. (($t101 ^. ($t83 ^. $t100)) ^. ($t63 &. $t4));
-    my $S5 = ($t87 ^. ($t55 &. $t7)) ^. $t101;
-    return [$S7, $S6, $S5, $S4, $S3, $S2, $S1, $S0];
+    my ($n2, $n3, $n4, $n5, $n8, $n10, $n12, $n15) = map { $_ * $width } 2, 3, 4, 5, 8, 10, 12, 15;
+    my ($t1, $t2, $t3, $t4, $t5, $t6, $t7, $t8, $t9);
+    my ($t10, $t11, $t12, $t13, $t14, $t15, $t16, $t17, $t18);
+    my ($t19, $t21, $t24, $t29, $t34, $t36, $t38, $t43, $t44);
+    my ($t45, $t46, $t47, $t48, $t49, $t51, $t55, $t58, $t59);
+    my ($t62, $t63, $t64, $t65, $t66, $t67, $t68, $t71, $t80);
+    my ($t83, $t86, $t87, $t88, $t89, $t91, $t93, $t95, $t99);
+    my ($t100, $t101, $t102);
+    my ($S0, $S1, $S2, $S3, $S4, $S5, $S6, $S7);
+    for (my $round = 1; ; ++$round) {
+        ($t1 = $U3 ^. $U5),
+        ($t2 = $U0 ^. $U6),
+        ($t3 = $U0 ^. $U3),
+        ($t4 = $U0 ^. $U5),
+        ($t5 = $U1 ^. $U2),
+        ($t6 = $t5 ^. $U7),
+        ($t7 = $t6 ^. $U3),
+        ($t8 = $t2 ^. $t1),
+        ($t9 = $t6 ^. $U0),
+        ($t10 = $t6 ^. $U6),
+        ($t11 = $t10 ^. $t4),
+        ($t12 = $U4 ^. $t8),
+        ($t13 = $t12 ^. $U5),
+        ($t14 = $t12 ^. $U1),
+        ($t15 = $t13 ^. $U7),
+        ($t16 = $t13 ^. $t5),
+        ($t17 = $t14 ^. $t3),
+        ($t18 = $U7 ^. $t17),
+        ($t19 = $t16 ^. $t17),
+        ($t21 = $t5 ^. $t17),
+        ($t24 = $t8 &. $t13),
+        ($t29 = $t2 &. $t21),
+        ($t34 = $t3 &. $t17),
+        ($t36 = ($t1 &. $t19) ^. $t34),
+        ($t38 = ($t4 &. $t16) ^. $t34),
+        ($t43 = ((($t11 &. $t15) ^. $t24) ^. $t14) ^. $t36),
+        ($t44 = ((($t7 &. $U7) ^. $t24) ^. $t38) ^. ($t16 ^. $t4)),
+        ($t45 = ((($t10 &. $t6) ^. $t29) ^. $t36) ^. ($t2 ^. $t21)),
+        ($t46 = ((($t9 &. $t18) ^. $t29) ^. $t38) ^. ($U0 ^. $t21)),
+        ($t47 = $t43 ^. $t44),
+        ($t48 = $t43 &. $t45),
+        ($t49 = $t46 ^. $t48),
+        ($t51 = ($t47 &. $t49) ^. $t44),
+        ($t55 = (($t44 ^. $t48) &. ($t45 ^. $t46)) ^. $t46),
+        ($t58 = $t46 &. ($t49 ^. $t55)),
+        ($t59 = $t58 ^. ($t45 ^. $t55)),
+        ($t62 = $t47 ^. ($t51 &. ($t49 ^. $t58))),
+        ($t63 = $t62 ^. $t59),
+        ($t64 = $t51 ^. $t55),
+        ($t65 = $t51 ^. $t62),
+        ($t66 = $t55 ^. $t59),
+        ($t67 = $t64 ^. $t63),
+        ($t68 = $t66 &. $t13),
+        ($t71 = $t65 &. $t21),
+        ($t80 = $t65 &. $t2),
+        ($t83 = $t64 &. $t3),
+        ($t86 = $t83 ^. ($t67 &. $t1)),
+        ($t87 = ($t59 &. $t11) ^. $t86),
+        ($t88 = ($t66 &. $t8) ^. $t87),
+        ($t89 = $t68 ^. ($t55 &. $U7)),
+        ($t91 = $t71 ^. ($t62 &. $t6)),
+        ($t93 = ($t67 &. $t19) ^. $t91),
+        ($t95 = $t93 ^. (($t63 &. $t16) ^. ($t80 ^. $t89))),
+        ($t99 = $t89 ^. ($t71 ^. ($t51 &. $t18))),
+        ($S3 = $t88 ^. ($t91 ^. (($t59 &. $t15) ^. $t68))),
+        ($t100 = ($t64 &. $t17) ^. $t93),
+        ($t101 = ($t51 &. $t9) ^. $t95),
+        ($t102 = (($t62 &. $t10) ^. $t86) ^. $t99),
+        ($S7 = ~. ($t80 ^. $t102)),
+        ($S0 = $t88 ^. $t100),
+        ($S6 = ~. ($t95 ^. $t102)),
+        ($S4 = $t99 ^. $S3),
+        ($S1 = ~. ($S3 ^. $t100)),
+        ($S2 = ~. (($t101 ^. ($t83 ^. $t100)) ^. ($t63 &. $t4))),
+        ($S5 = ($t87 ^. ($t55 &. $t7)) ^. $t101);
+
+        # Key expansion invokes SubBytes alone. The last round of
+        # encryption also stops here. The caller combines ShiftRows
+        # and AddRoundKey with conversion to ordinary byte order.
+        return [$S7, $S6, $S5, $S4, $S3, $S2, $S1, $S0] if $round > $keys->$#*;
+
+        # Let x denote a plane after ShiftRows and r a one-row
+        # rotation. For d = x XOR r(x), MixColumns is
+        # r(x) XOR r(r(d)) XOR xtime(d). The high bit of d
+        # contributes to bits 0, 1, 3 and 4 in xtime(d).
+        my @d;
+        for ($S7, $S6, $S5, $S4, $S3, $S2, $S1, $S0) {
+            my $shifted = substr($_, 0, $n4)
+                . substr($_, $n5, $n3) . substr($_, $n4, $width)
+                . substr($_, $n10, $n2) . substr($_, $n8, $n2)
+                . substr($_, $n15) . substr($_, $n12, $n3);
+            $_ = substr($shifted, $n4) . substr($shifted, 0, $n4);
+            push @d, $shifted ^. $_;
+        }
+        my $k = $keys->[$round];
+        $U7 = $S7 ^. $k->[0] ^. $d[7] ^. (substr($d[0], $n8) . substr($d[0], 0, $n8));
+        $U6 = $S6 ^. $k->[1] ^. $d[0] ^. $d[7] ^. (substr($d[1], $n8) . substr($d[1], 0, $n8));
+        $U5 = $S5 ^. $k->[2] ^. $d[1] ^. (substr($d[2], $n8) . substr($d[2], 0, $n8));
+        $U4 = $S4 ^. $k->[3] ^. $d[2] ^. $d[7] ^. (substr($d[3], $n8) . substr($d[3], 0, $n8));
+        $U3 = $S3 ^. $k->[4] ^. $d[3] ^. $d[7] ^. (substr($d[4], $n8) . substr($d[4], 0, $n8));
+        $U2 = $S2 ^. $k->[5] ^. $d[4] ^. (substr($d[5], $n8) . substr($d[5], 0, $n8));
+        $U1 = $S1 ^. $k->[6] ^. $d[5] ^. (substr($d[6], $n8) . substr($d[6], 0, $n8));
+        $U0 = $S0 ^. $k->[7] ^. $d[6] ^. (substr($d[7], $n8) . substr($d[7], 0, $n8));
+    }
 }
 
 # FIPS 197, section 5.2. Expand four words at a time. AES-256 starts
@@ -113,35 +152,14 @@ my sub round_keys ($key) {
             $last = substr($last, 1) . substr($last, 0, 1);
             $words[0] ^.= pack('C4', shift(@rcon), 0, 0, 0);
         }
-        $words[0] ^.= bytes(sub_bytes(planes($last)));
+        # Replicate each bit to a full byte in all four positions.
+        my $word = unpack 'N', $last;
+        my $input = [map { pack 'N', (($word >> $_) & 0x01010101) * 255 } 0 .. 7];
+        $words[0] ^.= bytes(rounds($input));
         $words[$_] ^.= $words[$_ - 1] for 1 .. 3;
         push @keys, join '', @words;
     }
     return @keys;
-}
-
-my sub shift_rows ($s, $n) {
-    # Rotate each row by its index, in units of one byte position.
-    my ($n2, $n3, $n4, $n5, $n8, $n10, $n12, $n15) = map { $_ * $n } 2, 3, 4, 5, 8, 10, 12, 15;
-    for ($s->@*) {
-        $_ = substr($_, 0, $n4)
-           . substr($_, $n5, $n3) . substr($_, $n4, $n)
-           . substr($_, $n10, $n2) . substr($_, $n8, $n2)
-           . substr($_, $n15) . substr($_, $n12, $n3);
-    }
-}
-
-my sub mix_columns ($s, $n) {
-    # Each byte gets XORed with its column sum and twice the XOR of
-    # itself and the byte below it (wrapping from row 3 to row 0).
-    my $row = 4 * $n;
-    my $half = 8 * $n;
-    my @diff = map { $_ ^. (substr($_, $row) . substr($_, 0, $row)) } $s->@*;
-    my @twice = @diff[7, 0 .. 6];
-    $twice[$_] ^.= $diff[7] for 1, 3, 4;
-    for my $i (0 .. 7) {
-        $s->[$i] ^.= $twice[$i] ^. $diff[$i] ^. (substr($diff[$i], $half) . substr($diff[$i], 0, $half));
-    }
 }
 
 my sub check_key ($key) {
@@ -153,6 +171,25 @@ my sub check_key ($key) {
 # Convert between AES column order and row order (an involution).
 my @order = (0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
 
+# ShiftRows in the last round is part of the output permutation.
+my @final = (0, 5, 10, 15, 1, 6, 11, 12, 2, 7, 8, 13, 3, 4, 9, 14);
+
+# Each plane holds 16 byte positions in AES row order. One byte at
+# each position carries the corresponding bit of eight counter blocks.
+my sub broadcast ($bytes, $width) {
+    my $bits = unpack 'b*', $bytes;
+    $bits =~ tr/01/\x00\xff/;
+    my @bits = split //, $bits;
+    # Each offset is eight times the byte position in @order. Repeating
+    # directly into the plane avoids expanding 128 intermediate strings.
+    return [map {
+        ($bits[$_]      x $width) . ($bits[$_ + 32] x $width) . ($bits[$_ + 64] x $width) . ($bits[$_ +  96] x $width)
+      . ($bits[$_ +  8] x $width) . ($bits[$_ + 40] x $width) . ($bits[$_ + 72] x $width) . ($bits[$_ + 104] x $width)
+      . ($bits[$_ + 16] x $width) . ($bits[$_ + 48] x $width) . ($bits[$_ + 80] x $width) . ($bits[$_ + 112] x $width)
+      . ($bits[$_ + 24] x $width) . ($bits[$_ + 56] x $width) . ($bits[$_ + 88] x $width) . ($bits[$_ + 120] x $width)
+    } 0 .. 7];
+}
+
 sub encrypt_blocks ($key, $blocks) {
     check_key($key);
     die "AES-GCM requires complete blocks"
@@ -161,54 +198,56 @@ sub encrypt_blocks ($key, $blocks) {
     my $n = length($blocks) / 16;
     # Group matching byte positions from all blocks together in row
     # order so rotations operate on whole rows of the AES state.
+    my @keys = round_keys($key);
+    my @rounds = (undef, map { broadcast($keys[$_], $n) } 1 .. $#keys - 1);
+    my @data = unpack 'C*', $blocks ^. ($keys[0] x $n);
     my @indices;
     for my $pos (@order) {
         push @indices, map { 16 * $_ + $pos } 0 .. $n - 1;
     }
-    my @keys = round_keys($key);
-    my @data = unpack 'C*', $blocks ^. ($keys[0] x $n);
-    my $s = planes(pack 'C*', @data[@indices]);
-    for my $round (1 .. $#keys) {
-        $s = sub_bytes($s);
-        shift_rows($s, $n);
-        mix_columns($s, $n) unless $round == $#keys;
-        my $key_planes = planes($keys[$round]);
-        for my $i (0 .. 7) {
-            my @bits = split //, $key_planes->[$i];
-            $s->[$i] ^.= join '', map { $bits[$_] x $n } @order;
-        }
-    }
-    @data[@indices] = unpack 'C*', bytes($s);
-    return pack 'C*', @data;
+    my $s = rounds(planes(pack 'C*', @data[@indices]), $n, \@rounds);
+    my @row = unpack "(a$n)16", bytes($s);
+    @data[@indices] = unpack 'C*', join '', @row[@final[@order]];
+    return pack('C*', @data) ^. ($keys[-1] x $n);
 }
 
-# Each plane holds 16 byte positions in AES row order. One byte at
-# each position carries the corresponding bit of eight counter blocks.
-my sub broadcast ($bytes, $width) {
-    my $bits = unpack 'b*', $bytes;
-    $bits =~ tr/01/\x00\xff/;
-    state $indices = [map {
-        my $i = $_;
-        [map { 8 * $_ + $i } @order]
-    } 0 .. 7];
-    my @bits = split //, $bits;
-    $_ x= $width for @bits;
-    return [map { join '', @bits[$_->@*] } $indices->@*];
+# Store counters in groups of 16. Group j holds counters
+# j + k * (n / 16) for k in 0..15, matching the transpose on output.
+# Eleven planes suffice for all batch sizes through 1056 blocks.
+my sub counter_planes ($n) {
+    my $groups = $n / 16;
+    my @first = map { $_ * $groups } 0 .. 15;
+    my @slice = map {
+        my $bit = $_;
+        unpack 'v', pack 'b*', join '', map { ($_ >> $bit) & 1 } @first
+    } 0 .. 10;
+    my @planes = ('') x 11;
+    for (1 .. $groups) {
+        # Increment all 16 counters together for the next group.
+        my $carry = 0xffff;
+        for my $i (0 .. 10) {
+            $planes[$i] .= pack 'v', $slice[$i];
+            my $next = $slice[$i] & $carry;
+            $slice[$i] ^= $carry;
+            $carry = $next;
+        }
+    }
+    return \@planes;
 }
 
 my sub layout ($self, $n) {
     my $width = $n / 8;
-    my @keys = map { broadcast($_, $width) } $self->{keys}->@*;
+    my @keys = map { broadcast($self->{keys}[$_], $width) } 0 .. $self->{keys}->$#* - 1;
+    # The counter permutation depends only on the public batch size.
     # Lane zero encrypts the all-zero block for H. The remaining lanes
     # always start at J0 (counter 1) followed by the keystream.
-    # Swap the outer and inner four lane index bits on output.
-    my @counters = map { ($_ % 16) * ($n / 16) + int($_ / 16) } 0 .. $n - 1;
+    state %counters;
+    my $planes = $counters{$n} //= counter_planes($n);
     for my $i (0 .. 7) {
-        for my $byte (0, 1) {
-            my $bits = pack 'b*', join '', map { ($_ >> (8 * $byte + $i)) & 1 } @counters;
-            substr($keys[0][$i], (15 - 4 * $byte) * $width, $width) ^.= $bits;
-        }
+        substr($keys[0][$i], 15 * $width, $width) ^.= $planes->[$i];
+        substr($keys[0][$i], 11 * $width, $width) ^.= $planes->[8 + $i] if $i < 3;
     }
+
     return \@keys;
 }
 
@@ -216,28 +255,33 @@ my sub unpack_stream ($s, $n) {
     my $width = $n / 8;
     my @bits = map {
         my @row = unpack "(a$width)16", $_;
-        unpack 'b*', join '', @row[@order]
+        unpack 'b*', join '', @row[@final]
     } $s->@*;
-    $bits[0] =~ tr/01/\x00\x01/;
-    $bits[1] =~ tr/01/\x00\x02/;
-    $bits[2] =~ tr/01/\x00\x04/;
-    $bits[3] =~ tr/01/\x00\x08/;
-    $bits[4] =~ tr/01/\x00\x10/;
-    $bits[5] =~ tr/01/\x00\x20/;
-    $bits[6] =~ tr/01/\x00\x40/;
-    $bits[7] =~ tr/01/\x00\x80/;
-    my $bytes = shift @bits;
-    $bytes |.= $_ for @bits;
+    my $bytes = $bits[0] &. ("\x01" x (16 * $n));
+    $bytes |.= $bits[1] =~ tr/01/\x00\x02/r;
+    $bytes |.= $bits[2] =~ tr/01/\x00\x04/r;
+    $bytes |.= $bits[3] =~ tr/01/\x00\x08/r;
+    $bytes |.= $bits[4] =~ tr/01/\x00\x10/r;
+    $bytes |.= $bits[5] =~ tr/01/\x00\x20/r;
+    $bytes |.= $bits[6] =~ tr/01/\x00\x40/r;
+    $bytes |.= $bits[7] =~ tr/01/\x00\x80/r;
 
     # Exchange the byte position with the low four lane bits, leaving
     # the middle index unchanged. Each swap moves (n - 1) * step bytes.
-    for my $step (1, 2, 4, 8) {
+    # The table depends only on the eight public batch sizes.
+    state %masks;
+    my $table = $masks{$n} //= [map {
+        my $step = $_;
         my $stripe = ("\0" x $step . "\xff" x $step) x ($n / 2);
         my $mask = ($stripe . ("\0" x ($n * $step))) x (8 / $step);
         my $offset = ($n - 1) * $step;
+        [$offset, substr($mask, 0, -$offset)]
+    } 1, 2, 4, 8];
+    for my $entry ($table->@*) {
+        my ($offset, $mask) = $entry->@*;
         my $swap = ($bytes ^. substr($bytes, $offset)) &. $mask;
         $bytes ^.= $swap;
-        $bytes ^.= ("\0" x $offset) . substr($swap, 0, -$offset);
+        $bytes ^.= ("\0" x $offset) . $swap;
     }
     return $bytes;
 }
@@ -260,13 +304,8 @@ sub _material ($self, $nonce, $length) {
         $s->[$i] &.= $mask;
         $s->[$i] ^.= $keys->[0][$i];
     }
-    for my $round (1 .. $keys->$#*) {
-        $s = sub_bytes($s);
-        shift_rows($s, $width);
-        mix_columns($s, $width) unless $round == $keys->$#*;
-        $s->[$_] ^.= $keys->[$round][$_] for 0 .. 7;
-    }
-    my $bytes = unpack_stream($s, $n);
+    $s = rounds($s, $width, $keys);
+    my $bytes = unpack_stream($s, $n) ^. ($self->{keys}[-1] x $n);
     $self->{h} //= substr($bytes, 0, 16);
     return (substr($bytes, 16, 16), substr($bytes, 32, $length));
 }
@@ -324,38 +363,42 @@ my sub masks ($self, $count) {
     my $keep = ("\0" . ("\1" x 127)) x $count;
     my $first = ("\1" . ("\0" x 127)) x $count;
     my $row = "\0" x length($bits);
-    my @rows;
-    for my $i (0 .. 126) {
+    # Store the matrix in tiles of 32 output bits by eight input
+    # blocks. One string operation can then process 32 rows at once.
+    my @groups;
+    for my $i (0 .. 127) {
         $row ^.= $last if $i == 0 || $i == 1 || $i == 2 || $i == 7;
         $row = (("\0" . $row) &. $keep) |. (substr($bits, $i) &. $first);
-        push @rows, pack 'B*', $row;
+        my $group = $groups[int($i / 32)] //= [];
+        my $j = 0;
+        $group->[$j++] .= $_ for unpack '(a128)*', pack 'B*', $row;
     }
-    push @rows, pack 'B*', $last;
-    return \@rows;
+    return { groups => \@groups, width => $count * 16 };
 }
 
-my sub batch ($rows, $data) {
-    $data = ("\0" x (64 - length($data))) . $data if length($data) < 64;
-    my $len = length($data);
-    my $full = $len == length($rows->[0]);
-    # The suffix contains the lowest powers of H. A short final
-    # batch can be zero-extended on the left without changing its sum.
-    # Fold each row onto its largest power-of-two prefix, down to 64 bytes.
-    my @sizes;
-    for (my $size = 64; $size < $len; $size *= 2) {
-        unshift @sizes, $size;
-    }
+my sub batch ($table, $data) {
+    $data = ("\0" x (-length($data) % 128)) . $data;
+    # The lowest powers of H are on the right. Skip all-zero tiles
+    # on the left and replicate each remaining stripe across 32 rows.
+    my @v = map { $_ x 32 } unpack '(a128)*', $data;
     my $out = '';
-    for my $row ($rows->@*) {
-        my $x = $data &. ($full ? $row : substr($row, -$len));
-        $x ^.= substr($x, $_, $_) for @sizes;
-        $out .= substr($x, 0, 64);
+    for my $r ($table->{groups}->@*) {
+        my $k = $r->@* - @v;
+        my $x = '';
+        my $i = 0;
+        while ($i + 4 <= @v) {
+            $x ^.= ($r->[$k++] &. $v[$i++])
+                ^. ($r->[$k++] &. $v[$i++])
+                ^. ($r->[$k++] &. $v[$i++])
+                ^. ($r->[$k++] &. $v[$i++]);
+        }
+        $x ^.= $r->[$k++] &. $v[$i++] while $i < @v;
+        $out .= $x;
     }
-    # Finish all 128 rows in parallel. Only the first byte of each
-    # group matters, so shifts crossing into the next group are harmless.
-    # Repeat on the eight bits of each byte to get the output parities.
-    $out ^.= substr($out, $_) for 32, 16, 8, 4, 2, 1;
-    $out = unpack 'b*', join '', unpack '(a1x63)*', $out;
+    # Reduce each row to its parity. Only the first byte of every
+    # 128-byte row is used, so a shift crossing a boundary is harmless.
+    $out ^.= substr($out, $_) for 64, 32, 16, 8, 4, 2, 1;
+    $out = unpack 'b*', join '', unpack '(a1x127)*', $out;
     $out ^.= substr($out, $_) for 4, 2, 1;
     return pack 'B*', join '', unpack '(a1x7)*', $out;
 }
@@ -377,13 +420,14 @@ sub _ghash ($self, $aad, $ciphertext) {
         return $sum;
     }
     # Only grow through fixed sizes. Each includes a header block,
-    # a partial block for the TLS type and the final length block.
+    # a partial block for the TLS type and the final length block,
+    # rounded up to a whole number of eight-block tiles.
     my $rows = $self->{rows};
-    my $count = $len <= 67 * 16 ? 67 : $len <= 259 * 16 ? 259 : 1027;
-    if (!$rows || length($rows->[0]) < $count * 16) {
+    my $count = $len <= 72 * 16 ? 72 : $len <= 264 * 16 ? 264 : 1032;
+    if (!$rows || $rows->{width} < $count * 16) {
         $self->{rows} = $rows = masks($self, $count);
     }
-    my $width = length($rows->[0]);
+    my $width = $rows->{width};
     for (my $pos = 0; $pos < $len; $pos += $width) {
         my $part = substr($input, $pos, $width);
         $part ^.= $sum;

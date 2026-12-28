@@ -821,3 +821,27 @@ bodies written in 16 KiB chunks. All four connection IDs stayed the same.
   5.44.0 and on i686 Perl 5.40.1 with 32-bit integers under QEMU
   (173 tests each). The i686 build also matched 44 Node.js records
   and rejected 44 mutations, including checks at table boundaries.
+
+## 2026-12-29 — Faster AES rounds and tiled GHASH
+
+Combine the AES round operations, fold the last ShiftRows into the output
+permutation and apply the last round key in byte order. Generate counter
+planes 16 lanes at a time. Only the counter and permutation tables are
+shared between keys, at most 160 KiB of payload per interpreter.
+
+Group GHASH masks into tiles of 32 rows by 128 bytes. Fold matching input
+stripes across all 32 rows at once, then reduce each row to one parity
+bit. The three capacities are 72, 264 and 1,032 blocks. A larger input is
+processed in order with the previous sum included in the next batch.
+
+On an M2 with Perl 5.44.0, the median of seven warm authenticated opens
+took 0.250 ms at 4,097 bytes and 0.617 ms at 16,385 bytes. On the fourth
+large record the corresponding times including setup were 5.17 and
+20.10 ms. With a reused HTTP::Tiny connection and five samples per row,
+10 MiB took 663 ms (4 KiB server writes) or 416 ms (16 KiB writes).
+IO::Socket::SSL took 17.58 and 8.61 ms in the same run.
+
+The HTTP::Tiny offline suite passed 966 tests. Seal and open matched Node
+for all 16,625 lengths and 1,024 mixed-key examples. All 4,096 modified
+records were rejected. The 173 AES and record tests also passed on Perl
+5.24.4 and i686 Perl 5.40.1 under QEMU.

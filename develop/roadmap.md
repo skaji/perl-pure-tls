@@ -98,8 +98,8 @@ further complexity. Include short records, sizes just above batch
 boundaries and both Perl integer widths in future comparisons.
 
 The [AES-GCM implementation](history.md#2026-12-29--reusable-aes-gcm-contexts)
-now uses packed AES counters and a bounded GHASH table per traffic
-direction. Run the [AES-GCM benchmarks](README.md#benchmark-aes-gcm)
+uses packed AES counters and a bounded [tiled GHASH table](history.md#2026-12-29--faster-aes-rounds-and-tiled-ghash)
+per traffic direction. Run the [AES-GCM benchmarks](README.md#benchmark-aes-gcm)
 before changing the cipher order. Keep ChaCha20 first while short
 responses, table setup and concurrent memory use still favor it.
 
