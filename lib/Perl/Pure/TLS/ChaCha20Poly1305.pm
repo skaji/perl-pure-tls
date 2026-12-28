@@ -85,9 +85,153 @@ sub _block ($initial, $counter) {
         ($x15 + $initial->[15]) % WORD;
 }
 
+# One string holds a row of four words across all blocks, most significant
+# bit first. Each bit plane occupies $width bytes. Dropping a plane shifts
+# every word left by one. The shorter operand of string XOR is zero-padded.
+my sub add_words ($x, $y, $width) {
+    my $sum = $x ^. $y;
+    my $p = $sum;
+    my $g = $x &. $y;
+
+    # Parallel prefix addition. At each step double the span over which
+    # bits propagate (p) or generate (g) a carry. Drop carries past bit 31.
+    for my $step ($width, 2 * $width, 4 * $width, 8 * $width) {
+        $g |.= $p &. substr($g, $step);
+        $p &.= substr($p, $step);
+    }
+    $g |.= $p &. substr($g, 16 * $width);
+    return $sum ^. substr($g, $width);
+}
+
+# Rotate the four columns within every bit plane for the diagonal round.
+my sub rotate_columns ($row, $left, $right, $mask) {
+    my $wrap = ("\0" x $right) . substr($row, 0, -$right);
+    return (substr($row, $left) &. $mask) |. ($wrap &. ~.$mask);
+}
+
+my sub serialize_blocks ($rows, $n) {
+    # Gather the same bit of every output byte in little-endian word order.
+    state $order = [map {
+        my $bit = $_;
+        [map {
+            my $word = $_;
+            map { 128 * ($word >> 2) + 4 * (31 - 8 * $_ - $bit) + ($word & 3) } 0 .. 3
+        } 0 .. 15]
+    } 0 .. 7];
+    my @planes = unpack "(a$n)*", $rows;
+    my @bits = map { unpack 'b*', join '', @planes[$_->@*] } $order->@*;
+    $bits[0] =~ tr/01/\x00\x01/;
+    $bits[1] =~ tr/01/\x00\x02/;
+    $bits[2] =~ tr/01/\x00\x04/;
+    $bits[3] =~ tr/01/\x00\x08/;
+    $bits[4] =~ tr/01/\x00\x10/;
+    $bits[5] =~ tr/01/\x00\x20/;
+    $bits[6] =~ tr/01/\x00\x40/;
+    $bits[7] =~ tr/01/\x00\x80/;
+    my $bytes = shift @bits;
+    $bytes |.= $_ for @bits;
+
+    # Each byte position now has one byte per block. Group into 64x64
+    # byte matrices, then transpose each matrix by exchanging corresponding
+    # row and column index bits. Each exchange moves by (64 - 1) * step.
+    my $groups = $n / 8;
+    if ($groups > 1) {
+        my @chunks = unpack '(a64)*', $bytes;
+        $bytes = join '', map {
+            my $group = $_;
+            @chunks[map { $_ * $groups + $group } 0 .. 63]
+        } 0 .. $groups - 1;
+    }
+    for my $step (1, 2, 4, 8, 16, 32) {
+        my $stripe = ("\0" x $step . "\xff" x $step) x 32;
+        my $mask = ($stripe . ("\0" x (64 * $step))) x (32 / $step);
+        my $offset = 63 * $step;
+        my $swap = ($bytes ^. substr($bytes, $offset)) &. ($mask x $groups);
+        $bytes ^.= $swap;
+        $bytes ^.= ("\0" x $offset) . substr($swap, 0, -$offset);
+    }
+    return $bytes;
+}
+
+# Generate 64, 128 or 256 blocks starting at counter 1. Each word bit
+# occupies $n bytes, with the first block in the low bit of the first byte.
+my sub parallel_stream ($initial, $n) {
+    # Map (word, bit) to (row, bit in descending order, column).
+    state $order = [map {
+        my $row = $_;
+        map {
+            my $bit = $_;
+            map { 128 * $row + 32 * $_ + $bit } 0 .. 3
+        } reverse 0 .. 31
+    } 0 .. 3];
+    state $counters = [map {
+        my $bit = $_;
+        pack 'b*', join '', map { ($_ >> $bit) & 1 } 1 .. 256
+    } 0 .. 8];
+
+    # Broadcast each bit to 64 blocks by expanding it to a byte twice.
+    # For larger batches, each hex digit doubles the number of copies.
+    my $bits = unpack 'b*', pack 'V16', $initial->@*;
+    $bits =~ tr/01/\x00\xff/;
+    $bits = unpack 'b*', $bits;
+    $bits =~ tr/01/\x00\xff/;
+    for (my $i = 8; $i < $n; $i *= 2) {
+        $bits = unpack 'H*', $bits;
+        $bits =~ tr/0f/\x00\xff/;
+    }
+    my @planes = unpack "(a$n)*", $bits;
+    # Replace word 12 with counters 1..8n. Only the low nine bits vary.
+    $planes[12 * 32 + $_] = substr($counters->[$_], 0, $n) for 0 .. 8;
+    $planes[12 * 32 + $_] = "\0" x $n for 9 .. 31;
+
+    my $width = 4 * $n;
+    my $size = 32 * $width;
+    my @rows = unpack "(a$size)*", join '', @planes[$order->@*];
+    my ($a, $b, $c, $d) = @rows;
+    my @mask = map {
+        my $plane = ("\xff" x ($width - $_)) . ("\0" x $_);
+        $plane x 32
+    } $n, 2 * $n, 3 * $n;
+
+    # Four quarter rounds at once. Rotate words by moving whole planes.
+    for my $round (1 .. 20) {
+        $a = add_words($a, $b, $width);
+        $d ^.= $a;
+        $d .= substr($d, 0, 16 * $width, '');
+        $c = add_words($c, $d, $width);
+        $b ^.= $c;
+        $b .= substr($b, 0, 12 * $width, '');
+        $a = add_words($a, $b, $width);
+        $d ^.= $a;
+        $d .= substr($d, 0, 8 * $width, '');
+        $c = add_words($c, $d, $width);
+        $b ^.= $c;
+        $b .= substr($b, 0, 7 * $width, '');
+
+        # Align the diagonals after each column round and undo the
+        # permutation after each diagonal round.
+        my ($i, $j) = $round % 2 ? (1, 3) : (3, 1);
+        $b = rotate_columns($b, $i * $n, $j * $n, $mask[$i - 1]);
+        $c = rotate_columns($c, 2 * $n, 2 * $n, $mask[1]);
+        $d = rotate_columns($d, $j * $n, $i * $n, $mask[$j - 1]);
+    }
+
+    my @out = ($a, $b, $c, $d);
+    return serialize_blocks(join('', map { add_words($out[$_], $rows[$_], $width) } 0 .. 3), $n);
+}
+
 sub _crypt ($initial, $bytes) {
+    my $count = int((length($bytes) + 63) / 64);
     my $stream = '';
-    $stream .= _block($initial, $_) for 1 .. int((length($bytes) + 63) / 64);
+    my $done = 0;
+    # Amortize the transpose over at least 32 blocks.
+    if ($count >= 32) {
+        # A few scalar blocks are cheaper than doubling the batch size.
+        my $n = $count <= 72 ? 8 : $count <= 144 ? 16 : 32;
+        $stream = parallel_stream($initial, $n);
+        $done = 8 * $n;
+    }
+    $stream .= _block($initial, $_) for $done + 1 .. $count;
     return $bytes ^. substr($stream, 0, length($bytes));
 }
 
