@@ -108,6 +108,7 @@ for my $case (
     ['ecdsa-p384', 0x1303, 'TLS_CHACHA20_POLY1305_SHA256'],
     ['retry-p256', 0x1302, 'TLS_AES_256_GCM_SHA384'],
     ['pss-sha512', 0x1303, 'TLS_CHACHA20_POLY1305_SHA256'],
+    ['optional-cert', 0x1302, 'TLS_AES_256_GCM_SHA384'],
 ) {
     my ($name, $id, $expected) = @$case;
     no warnings 'redefine';

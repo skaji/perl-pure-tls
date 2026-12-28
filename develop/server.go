@@ -157,6 +157,7 @@ func certificates(caFile string) map[string]tls.Certificate {
 	pss.SupportedSignatureAlgorithms = []tls.SignatureScheme{tls.PSSWithSHA512}
 	return map[string]tls.Certificate{
 		"valid":                chain(valid, issuer.Raw),
+		"optional-cert":        chain(valid, issuer.Raw),
 		"ecdsa-p256":           p256,
 		"ecdsa-p384":           p384,
 		"retry-p256":           p256,
@@ -238,13 +239,19 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "TLSv1.3 %s %d\n", r.TLS.ServerName, r.Context().Value(connectionID{}))
 }
 
-func (f *fixture) serve(listener net.Listener, cert tls.Certificate, group tls.CurveID) {
+func (f *fixture) serve(name string, listener net.Listener, cert tls.Certificate) {
 	config := &tls.Config{
 		Certificates:     []tls.Certificate{cert},
 		MinVersion:       tls.VersionTLS13,
 		MaxVersion:       tls.VersionTLS13,
-		CurvePreferences: []tls.CurveID{group},
+		CurvePreferences: []tls.CurveID{tls.X25519},
 		NextProtos:       []string{"http/1.1"},
+	}
+	switch name {
+	case "retry-p256":
+		config.CurvePreferences = []tls.CurveID{tls.CurveP256}
+	case "optional-cert":
+		config.ClientAuth = tls.RequestClientCert
 	}
 	server := &http.Server{
 		Handler:           f,
@@ -307,11 +314,7 @@ func main() {
 	server := &http.Server{Handler: http.HandlerFunc(f.tunnel), ReadHeaderTimeout: 10 * time.Second}
 	go func() { check(server.Serve(proxy)) }()
 	for name, listener := range listeners {
-		group := tls.X25519
-		if name == "retry-p256" {
-			group = tls.CurveP256
-		}
-		go f.serve(listener, certs[name], group)
+		go f.serve(name, listener, certs[name])
 	}
 	check(json.NewEncoder(os.Stdout).Encode(f.ports))
 	scanner := bufio.NewScanner(os.Stdin)

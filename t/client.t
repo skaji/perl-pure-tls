@@ -6,7 +6,8 @@ use Test::More;
 use Digest::SHA ();
 use Perl::Pure::TLS::Client;
 use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
-use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions certificates signature check_ticket);
+use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions
+                            certificate_request certificates signature);
 use lib 't/lib';
 use Trace;
 
@@ -63,7 +64,17 @@ for my $case (
 }
 rejected sub { certificates("\0" x 4) }, qr/Missing/, 'empty chain';
 rejected sub { signature("\4\1\0\0") }, qr/CertificateVerify/, 'no PKCS#1 v1.5 for CertificateVerify';
-rejected sub { check_ticket("\0" x 13) }, qr/Empty/, 'empty ticket';
+my $algorithms = pack('n4', 13, 4, 2, 0x0403);
+for my $case (
+    ["\0\0\0", qr/Missing/],
+    [pack('C/a* n/a*', 'context', $algorithms), qr/context/],
+    [pack('C n/a*', 0, $algorithms x 2), qr/Duplicate/],
+    [pack('C n/a*', 0, pack('n3', 13, 2, 0)), qr/Invalid/],
+    [pack('C n/a*', 0, $algorithms . pack('n3C', 50, 3, 1, 1)), qr/Invalid/],
+    [pack('C n/a*', 0, $algorithms . pack('nn', 51, 0)), qr/Unexpected/],
+) {
+    rejected sub { certificate_request($case->[0]) }, $case->[1], 'invalid CertificateRequest';
+}
 
 my $client = state('ServerHello', private => $v{private}, first => { hello => $v{ch} });
 rejected sub { $client->write('x') }, qr/not writable/, 'no early data';
@@ -75,6 +86,10 @@ my $server = $class->new($v{s_hs});
 my $ee = message(8, "\0\0");
 $client->feed($server->seal(22, substr($ee, 0, 2)) . $server->seal(22, substr($ee, 2)));
 is $client->{state}, 'Certificate', 'reassembled encrypted handshake';
+my $request = message(13, pack('C n/a*', 0, $algorithms . pack('nn', 0xff01, 0)));
+$client->feed($server->seal(22, $request));
+ok $client->{requested}, 'allow optional request and ignore unknown request extensions';
+is $client->drain, '', 'defer empty Certificate until server is authenticated';
 rejected sub { $client->feed($server->seal(22, message(20, 'x' x 32))) },
     qr/Unexpected handshake/, 'cannot skip certificate verification';
 is $client->drain, '', 'no client Finished on failure';
@@ -121,6 +136,13 @@ my sub established () {
 
 $c = established();
 $server = $class->new($v{s_ap});
+$c->feed($server->seal(22, message(4, 'opaque')) . $server->seal(21, "\1\x5a"));
+ok $c->connected, 'ignore an unused ticket and user_canceled';
+$c->feed($server->seal(21, "\1\0"));
+ok $c->eof, 'wait for close_notify after user_canceled';
+
+$c = established();
+$server = $class->new($v{s_ap});
 my $update = message(24, "\1");
 $c->feed($server->seal(22, $update) . $server->update->seal(23, 'after update'));
 is $c->read(12), 'after update', 'read sequence reset';
@@ -137,6 +159,8 @@ for my $case (
     [pack('Cnn', 23, 0x0303, 16402), qr/Oversized/],
     [raw(23, 'x' x 17), qr/authentication/],
     [$class->new($v{s_ap})->seal(22, message(24, "\2")), qr/KeyUpdate/],
+    [$class->new($v{s_ap})->seal(22, "\x18\0\0\xff"), qr/KeyUpdate/],
+    [$class->new($v{s_ap})->seal(22, $request), qr/post-handshake/],
     [$class->new($v{s_ap})->seal(22, message(1, '')), qr/post-handshake/],
 ) {
     rejected sub { established()->feed($case->[0]) }, $case->[1], 'invalid post-handshake record';
@@ -145,4 +169,7 @@ $c = established();
 $server = $class->new($v{s_ap});
 $c->feed($server->seal(22, "\4"));
 rejected sub { $c->feed($server->seal(23, 'x')) }, qr/Interleaved/, 'cannot interleave application data';
+my $asked = state('Certificate', requested => 1, reader => $class->new($v{s_hs}));
+rejected sub { $asked->feed($class->new($v{s_hs})->seal(22, $request)) },
+    qr/Unexpected handshake/, 'reject repeated CertificateRequest';
 done_testing;

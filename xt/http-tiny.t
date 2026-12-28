@@ -54,11 +54,15 @@ is $bad->{status}, 599, 'redirect target must authenticate';
 like $bad->{content}, qr/hostname/i, 'hostname mismatch';
 is $server->requests, $before + 1, 'no request to redirect target';
 
-for my $case (qw(expired wrong-host untrusted missing-intermediate bad-signature wrong-key)) {
+for my $case (qw(expired wrong-host untrusted missing-intermediate bad-signature wrong-key wrong-ec-key)) {
     my $res = $http->get($server->url($case), {peer => $peer});
     is $res->{status}, 599, "reject $case";
 }
 is $server->requests, $before + 1, 'no application bytes after failed authentication';
+
+my $retry = $http->get($server->url('retry-p256'), {peer => $peer});
+is $retry->{status}, 200, 'P-256 retry and ECDSA authentication via HTTP::Tiny' or diag $retry->{content};
+is $retry->{headers}{'x-cipher-suite'}, $http->{handle}{tls}->cipher_suite, 'server confirms cipher suite';
 
 my $proxy = 'http://127.0.0.1:' . $server->port('proxy');
 my $tunnel = client(https_proxy => $proxy, no_proxy => []);

@@ -11,7 +11,8 @@ use Perl::Pure::TLS::KeySchedule qw(expand_label handshake_secret master_secret 
 use Perl::Pure::TLS::PKIX ();
 use Perl::Pure::TLS::Random ();
 use Perl::Pure::TLS::Record;
-use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions certificates signature check_ticket);
+use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions
+                            certificate_request certificates signature);
 use Perl::Pure::TLS::X25519 ();
 use Perl::Pure::TLS::X509 ();
 
@@ -93,8 +94,16 @@ my sub receive_hello ($self, $body, $raw) {
 my sub finish_handshake ($self, $body, $before) {
     my $expected = finished(delete($self->{server_hs}), $before);
     die "Invalid server Finished" if length($body) != length($expected) || unpack('%32C*', $body ^. $expected);
-    my $hash = delete($self->{transcript})->digest;
-    my $response = message(20, finished(delete($self->{client_hs}), $hash));
+    my $transcript = delete $self->{transcript};
+    my $hash = $transcript->clone->digest;
+    # Application secrets end at the server Finished. Only the client's
+    # Finished also covers our empty Certificate (RFC 9846 section 4.5.1).
+    my $response = '';
+    if (delete $self->{requested}) {
+        $response = message(11, "\0" x 4);
+        $transcript->add($response);
+    }
+    $response .= message(20, finished(delete($self->{client_hs}), $transcript->digest));
     $self->{outgoing} .= $self->{writer}->seal(22, $response);
 
     my $master = delete $self->{master};
@@ -103,18 +112,12 @@ my sub finish_handshake ($self, $body, $before) {
     $self->{state} = 'connected';
 }
 
-my sub post_handshake ($self, $type, $body) {
-    if ($type == 4) {
-        check_ticket($body);
-    } elsif ($type == 24) {
-        die "Malformed KeyUpdate" unless $body eq "\0" || $body eq "\1";
-        $self->{reader} = $self->{reader}->update;
-        if ($body eq "\1" && !$self->{sent_close}) {
-            $self->{outgoing} .= $self->{writer}->seal(22, message(24, "\0"));
-            $self->{writer} = $self->{writer}->update;
-        }
-    } else {
-        die "Unexpected post-handshake message $type";
+my sub key_update ($self, $body) {
+    die "Malformed KeyUpdate" unless $body eq "\0" || $body eq "\1";
+    $self->{reader} = $self->{reader}->update;
+    if ($body eq "\1" && !$self->{sent_close}) {
+        $self->{outgoing} .= $self->{writer}->seal(22, message(24, "\0"));
+        $self->{writer} = $self->{writer}->update;
     }
 }
 
@@ -126,8 +129,14 @@ my sub handshake ($self, $bytes) {
     while (length($self->{fragment}) >= 4) {
         my $type = ord $self->{fragment};
         my $size = unpack('N', $self->{fragment}) & 0xffffff;
-        die "Unexpected handshake message $type while waiting for $self->{state}"
-            unless $self->connected || $type == $expected{$self->{state}};
+        if ($self->connected) {
+            die "Unexpected post-handshake message $type" unless $type == 4 || $type == 24;
+            die "Malformed KeyUpdate" if $type == 24 && $size != 1;
+        } else {
+            my $request = $type == 13 && $self->{state} eq 'Certificate' && !$self->{requested};
+            die "Unexpected handshake message $type while waiting for $self->{state}"
+                unless $request || $type == $expected{$self->{state}};
+        }
         die "Oversized handshake message" if $size > ($type == 11 ? 524288 : 131338);
         last if length($self->{fragment}) < 4 + $size;
         my $raw = substr($self->{fragment}, 0, 4 + $size, '');
@@ -136,7 +145,8 @@ my sub handshake ($self, $bytes) {
         die "Trailing handshake data at key change"
             if length($self->{fragment}) && ($type == 2 || $type == 20 || $type == 24);
         if ($self->connected) {
-            post_handshake($self, $type, $body);
+            # No resumption. Ignore NewSessionTicket (RFC 9846 section 4.7.1).
+            key_update($self, $body) if $type == 24;
             next;
         }
 
@@ -149,6 +159,9 @@ my sub handshake ($self, $bytes) {
         if ($type == 8) {
             check_extensions($body, $self->{sent_sni});
             $self->{state} = 'Certificate';
+        } elsif ($type == 13) {
+            certificate_request($body);
+            $self->{requested} = 1;
         } elsif ($type == 11) {
             $self->{leaf} = Perl::Pure::TLS::X509::verify_chain(
                 certificates($body), $self->{hostname}, $self->{ca_file}, time
@@ -183,6 +196,7 @@ my sub record ($self, $type, $header, $bytes) {
     } elsif ($type == 21) {
         die "Malformed TLS alert" unless length($bytes) == 2;
         my $alert = ord substr($bytes, 1);
+        return if $alert == 90; # user_canceled precedes close_notify.
         die "TLS alert $alert" unless $alert == 0 && $self->connected;
         $self->{state} = 'closed';
     } elsif ($type == 23 && $self->connected) {

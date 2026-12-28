@@ -7,7 +7,7 @@ package Perl::Pure::TLS::Wire;
 use Exporter 'import';
 use Perl::Pure::TLS::CipherSuite qw(cipher_suite offered_suites);
 our @EXPORT_OK = qw(message client_hello server_hello
-                    check_extensions certificates signature check_ticket);
+                    check_extensions certificate_request certificates signature);
 
 # Consume a bounded field, then parse its contents separately so a bad
 # inner length can never reach into the next field.
@@ -132,6 +132,26 @@ sub check_extensions ($body, $sent_sni) {
     die "Unexpected EncryptedExtensions extension" if keys %ext;
 }
 
+# We have no client credentials. Validate the main-handshake request and
+# its signature lists even though we will send an empty Certificate.
+sub certificate_request ($body) {
+    die "Nonempty CertificateRequest context" if length vector(\$body, 1);
+    my %ext = extensions(\$body);
+    end_of($body);
+    die "Missing CertificateRequest signature algorithms" unless exists $ext{13};
+    for my $id (13, 50) {
+        next unless exists $ext{$id};
+        my $list = vector(\$ext{$id}, 2);
+        end_of($ext{$id});
+        die "Invalid CertificateRequest signature algorithms" if !length($list) || length($list) % 2;
+    }
+    # Ignore unrecognized request extensions. These known extensions
+    # are only legal in other handshake messages (RFC 9846 section 4.3).
+    for my $id (10, 16, 41, 42, 43, 44, 45, 49, 51) {
+        die "Unexpected CertificateRequest extension" if exists $ext{$id};
+    }
+}
+
 sub certificates ($body) {
     die "Unexpected certificate request context" if length vector(\$body, 1);
     my $list = vector(\$body, 3);
@@ -155,16 +175,6 @@ sub signature ($body) {
     end_of($body);
     die "Empty CertificateVerify signature" unless length $sig;
     return ($sig, $scheme);
-}
-
-sub check_ticket ($body) {
-    # Resumption is disabled. Validate framing and discard the ticket.
-    take(\$body, 8);
-    vector(\$body, 1);
-    die "Empty TLS ticket" unless length vector(\$body, 2);
-    my %ext = extensions(\$body);
-    die "Invalid ticket early_data" if exists($ext{42}) && length($ext{42}) != 4;
-    end_of($body);
 }
 
 1;
