@@ -78,13 +78,24 @@ meaning. Use the instance method to check the selected backend.
 3. **Resource limits and portability.** Check the bounds on fragmented
    messages, candidate paths and name comparisons. The socket deadline
    covers I/O and cannot interrupt CPU work. Exercise a slow peer and
-   expensive certificate processing separately. The armhf run used 32-bit
-   pointers with 64-bit integers. A Perl with `ivsize=4` remains untested.
-   Check `perl -V:ivsize -V:ptrsize` before drawing conclusions about it.
+   expensive certificate processing separately. The i686 QEMU run covered
+   ChaCha20-Poly1305 and record tests with 32-bit integers. Extend that
+   coverage to the rest of the client. Check `perl -V:ivsize -V:ptrsize`
+   since the previous armhf run had 32-bit pointers and 64-bit integers.
 4. **Cryptographic review.** Independent review of secret-dependent control
    flow, memory access and Perl numeric conversions is still needed. Test
    vectors and successful handshakes establish interoperability. They
    cannot establish constant-time execution.
+
+### Record performance
+
+Use the [ChaCha20 benchmarks](README.md#benchmark-chacha20) to track
+block generation, Poly1305, authenticated decryption and loopback
+downloads separately. The [bitsliced implementation](history.md#2026-12-28--bitsliced-chacha20)
+brought ChaCha20 and Poly1305 to about 55% and 40% of a local 10 MiB
+download respectively. Check both costs and peak memory before adding
+further complexity. Include short records, sizes just above batch
+boundaries and both Perl integer widths in future comparisons.
 
 ### Trust and revocation
 
