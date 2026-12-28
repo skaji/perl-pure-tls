@@ -76,7 +76,7 @@ jobs:
         working-directory: http-tiny
         run: prove -I../lib -lr t
       - name: Verify public HTTPS on Windows
-        if: inputs.windows_live && matrix.perl == 'runner'
+        if: inputs.windows_live
         env:
           PURE_TLS_LIVE: 1
         run: |

@@ -207,3 +207,11 @@ Unix regression checks passed on macOS 5.24.4 and 5.44.0 and Linux 5.42.3.
 The Go helper also passed the local Go lint script in a temporary module.
 Windows support does not change the experimental TLS profile or add system
 certificate store integration.
+
+A follow-up check showed that actions-setup-perl prepends a separate copy of
+Mozilla::CA to PERL5LIB. Windows CI now clears PERL5LIB after setup. With
+both PERL5LIB and SSL_CERT_FILE cleared, the [isolated 5.24.4.1 run](https://github.com/skaji/perl-pure-tls/actions/runs/52280495731)
+selected the distribution's own `perl/vendor/lib/Mozilla/CA/cacert.pem`
+and passed all 465 offline, 544 HTTP::Tiny and 11 live checks. These
+observations do not guarantee that old trust bundles will remain usable.
+Keep trust anchors current. The manual live option covers both versions.
