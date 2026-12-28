@@ -30,6 +30,21 @@ if ($^O eq 'MSWin32') {
     my $ca = Perl::Pure::TLS->ca_file;
     is $ca, Mozilla::CA::SSL_ca_file(), 'Mozilla trust bundle by default';
     ok -s $ca, 'nonempty CA bundle';
+
+    # A failed CNG call must never return the zero-filled output buffer.
+    {
+        no warnings 'redefine';
+        local *Win32::API::new = sub { return bless {}, 'FailedRNG' };
+        sub FailedRNG::Call { return 0xc000000d }
+        eval { $bytes->(64) };
+        like $@, qr/BCryptGenRandom failed/, 'reject unsuccessful NTSTATUS';
+    }
+    {
+        no warnings 'redefine';
+        local *Win32::API::new = sub { return undef };
+        eval { $bytes->(64) };
+        like $@, qr/Cannot load BCryptGenRandom/, 'fail closed if CNG is unavailable';
+    }
 } else {
     ok !$INC{'Win32/API.pm'}, 'no Windows runtime dependency';
     ok !$INC{'Mozilla/CA.pm'}, 'no Mozilla::CA runtime dependency';

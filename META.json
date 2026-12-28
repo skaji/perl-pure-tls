@@ -1,5 +1,5 @@
 {
-   "abstract" : "Experimental TLS 1.3 client using Perl core modules",
+   "abstract" : "Experimental TLS 1.3 client for Unix and Windows",
    "author" : [
       "Shoichi Kaji <skaji@cpan.org>"
    ],

@@ -17,7 +17,10 @@ in English. The source archive excludes `develop/`.
 
 ## Scope of pure Perl
 
-The TLS client must run with only the modules shipped with Perl 5.24.
+On Unix, the TLS client must run with only the modules shipped with Perl 5.24.
+On native Windows (`MSWin32`), modules bundled with Strawberry Perl are also
+allowed. Load `Win32::API` only for Windows entropy and `Mozilla::CA` only
+when Windows needs a default root bundle.
 Core modules may use XS. Use the APIs available in the bundled versions.
 For example, use `Digest::SHA` for hashing and HMAC, `Math::BigInt` for
 integer arithmetic, `MIME::Base64` for PEM decoding and `Socket` for networking.
@@ -35,15 +38,15 @@ The implementation depends on four external inputs.
 
 | Input | Responsibility |
 | --- | --- |
-| Entropy | Get secure bytes from the OS for ClientHello and ephemeral secrets. On Unix, read exactly the requested length from `/dev/urandom` or fail. Never fall back to Perl's `rand`. |
+| Entropy | Get secure bytes from the OS for ClientHello and ephemeral secrets. Use `BCryptGenRandom` on Windows. On Unix, read exactly the requested length from `/dev/urandom` or fail. Never fall back to Perl's `rand`. |
 | Trust | Accept a caller-supplied PEM bundle of trusted roots. The peer supplies its leaf and usually intermediates. A root sent by the peer gains no trust from being sent. |
 | Time and identity | Supply the current time for validity checks and the original URL hostname for SNI and certificate verification. |
 | Transport | The caller owns DNS and TCP. The socket wrapper handles deadlines and partial reads and writes. |
 
 Use controlled randomness and time in offline tests. Keep deterministic inputs
 out of the normal HTTP client path. The socket wrapper checks an explicit
-CA file, then `SSL_CERT_FILE`, then common system bundle paths. Non-Unix
-entropy sources remain open.
+CA file, then `SSL_CERT_FILE`, then `Mozilla::CA` on Windows or common
+system bundle paths on Unix.
 
 ## Reproduce the integration tests
 

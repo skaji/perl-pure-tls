@@ -45,7 +45,7 @@ meaning. Use the instance method to check the selected backend.
    ECDSA verification, then HelloRetryRequest. Check the requirements of
    [RFC 8446 §9](https://www.rfc-editor.org/rfc/rfc8446#section-9) before
    claiming broad TLS 1.3 compliance.
-3. Decide how to support revocation, non-Unix entropy, platform trust stores
+3. Decide how to support revocation, platform trust stores
    and additional signature schemes. Recheck MetaCPAN before considering
    TLS 1.2. Keep session resumption, client certificates, server mode and
    HTTP/2 separate from the initial client.

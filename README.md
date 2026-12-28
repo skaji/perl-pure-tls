@@ -1,8 +1,14 @@
 # Perl::Pure::TLS
 
 An experimental TLS 1.3 client for HTTP/1.1. It runs on Perl 5.24 or newer
-using only Perl core modules, including core XS modules. It needs
-`/dev/urandom` and a PEM bundle of trusted CA certificates.
+with a PEM bundle of trusted CA certificates.
+
+- Unix uses only Perl core modules, including core XS modules, and reads
+  random bytes from `/dev/urandom`.
+- Windows uses Strawberry Perl's bundled `Win32::API` to call
+  [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom).
+  The default root bundle comes from `Mozilla::CA`. The client does not read
+  the Windows certificate store.
 
 **For experiments only.** The implementation has not had an independent
 security audit. It cannot guarantee constant-time execution and does not
@@ -36,7 +42,9 @@ perl -Ilib -I"$HTTP_TINY/lib" -MHTTP::Tiny -e '
 The fork keeps its existing IO::Socket::SSL default. The opt-in backend
 requires verification and accepts only `SSL_ca_file` in `SSL_options`.
 To choose a bundle, set `SSL_options => { SSL_ca_file => $file }` or
-`SSL_CERT_FILE`. Otherwise the client checks common Unix system paths.
+`SSL_CERT_FILE`. Otherwise the client uses `Mozilla::CA` on Windows or
+checks common Unix system paths. Use a current bundle, especially with an
+older Perl distribution.
 
 See [the module documentation](lib/Perl/Pure/TLS.pm) for direct use with a
 connected TCP socket. The client verifies the original URL host, including

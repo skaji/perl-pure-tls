@@ -169,7 +169,7 @@ sub shutdown ($self) {
 
 =head1 NAME
 
-Perl::Pure::TLS - Experimental TLS 1.3 client using Perl core modules
+Perl::Pure::TLS - Experimental TLS 1.3 client for Unix and Windows
 
 =head1 SYNOPSIS
 
@@ -191,8 +191,10 @@ Perl::Pure::TLS - Experimental TLS 1.3 client using Perl core modules
 
 =head1 DESCRIPTION
 
-This experimental client requires Perl 5.24 or later, C</dev/urandom> and a
-trusted PEM root bundle. It negotiates TLS 1.3 with X25519, AES-128-GCM,
+This experimental client requires Perl 5.24 or later and a trusted PEM root
+bundle. Unix uses C</dev/urandom> and core modules. On Windows, use Strawberry
+Perl with L<Win32::API> for C<BCryptGenRandom> and L<Mozilla::CA> for the
+default bundle. It negotiates TLS 1.3 with X25519, AES-128-GCM,
 SHA-256 and RSA server authentication. It offers HTTP/1.1 via ALPN.
 The other modules in this distribution are implementation details.
 
@@ -213,7 +215,8 @@ read or write raw bytes on the socket while TLS is active. Do not share or
 copy a live TLS connection across processes or threads.
 
 C<ca_file> is optional. The client checks an explicit path first, then
-C<SSL_CERT_FILE>, then common system bundle locations. An unreadable
+C<SSL_CERT_FILE>, then L<Mozilla::CA> on Windows or common system bundle
+locations on Unix. It does not use the Windows certificate store. An unreadable
 configured file is an error. C<Perl::Pure::TLS-E<gt>ca_file($path)> returns
 the selected path. Verification cannot be disabled.
 
