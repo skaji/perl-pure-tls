@@ -25,9 +25,10 @@ say "Perl $^V ($Config{archname}, IV $Config{ivsize} bytes)";
 
 # Each row reports a median per operation, discarding a full warm-up
 # sample. Check the last result of each batch outside the timed section.
-my sub measure ($name, $bytes, $count, $work, $check) {
+my sub measure ($name, $bytes, $count, $work, $check, $prepare = undef) {
     my @times;
     for my $run (0 .. $runs) {
+        $prepare->() if $prepare;
         my $result;
         my $start = time;
         $result = $work->() for 1 .. $count;
@@ -126,6 +127,7 @@ if ($mode eq 'https') {
 
 my $key = pack 'C*', 0 .. 15;
 my $cha_key = pack 'C*', 0 .. 31;
+my @sizes = defined($size) ? ($size) : (65, 1025, 4097, 16385);
 my $stages = $mode eq 'all' || $mode eq 'stages';
 if ($stages) {
     measure('AES new', 0, 16, sub { $class->new($key) }, sub ($ctx) { die unless $ctx->isa($class) });
@@ -133,7 +135,7 @@ if ($stages) {
 
 # Repeat fixed synthetic vectors. The all-zero plaintext exposes the
 # keystream directly so we can check the two stages against a whole record.
-for my $len (defined($size) ? ($size) : (65, 1025, 4097, 16385)) {
+for my $len (@sizes) {
     say "$len bytes";
     my $plain = "\0" x $len;
     my $nonce = pack 'x8N', $len;
@@ -150,6 +152,12 @@ for my $len (defined($size) ? ($size) : (65, 1025, 4097, 16385)) {
     my $count = $len <= 4097 ? 32 : 8;
     if ($stages) {
         measure('AES first open', $len, 1, sub { $class->new($key)->open($nonce, $aad, $sealed) }, $check_plain);
+        # The fourth sufficiently large record builds the GHASH masks.
+        my $fresh;
+        measure('AES fourth open', $len, 1, sub { $fresh->open($nonce, $aad, $sealed) }, $check_plain, sub {
+            $fresh = $class->new($key);
+            $fresh->open($nonce, $aad, $sealed) for 1 .. 3;
+        });
         my $ciphertext = substr($sealed, 0, -16);
         my ($mask) = $ctx->_material($nonce, $len);
         my $hash = substr($sealed, -16) ^. $mask;
@@ -166,5 +174,26 @@ for my $len (defined($size) ? ($size) : (65, 1025, 4097, 16385)) {
         measure('AES warm open', $len, $count, sub { $ctx->open($nonce, $aad, $sealed) }, $check_plain);
         measure('ChaCha20-Poly1305', $len, $count,
             sub { $cha->{open}->($cha_key, $nonce, $aad, $other) }, $check_plain);
+    }
+}
+
+# Mix sizes under one key so shorter records also use the suffix of
+# the largest GHASH table. Each operation opens the entire sequence.
+if (!defined($size) && ($mode eq 'records' || $mode eq 'all')) {
+    my $total = 0;
+    $total += $_ for @sizes;
+    say "Mixed lengths (@sizes bytes)";
+    for my $case ([$aes, $key], [$cha, $cha_key]) {
+        my ($suite, $raw) = $case->@*;
+        my $ctx = $suite->{prepare} ? $suite->{prepare}->($raw) : $raw;
+        my @records;
+        for my $len (@sizes) {
+            my $nonce = pack 'x8N', $len;
+            my $aad = pack 'Cnn', 23, 0x0303, $len + 16;
+            push @records, [$nonce, $aad, $suite->{seal}->($raw, $nonce, $aad, "\0" x $len)];
+        }
+        measure($suite == $aes ? 'AES mixed open' : 'ChaCha mixed open', $total, 8, sub {
+            return join '', map { $suite->{open}->($ctx, $_->@*) } @records;
+        }, sub ($result) { die "Wrong mixed output" unless $result eq "\0" x $total });
     }
 }
