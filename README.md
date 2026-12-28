@@ -1,68 +1,85 @@
 # Perl::Pure::TLS
 
-An experimental TLS 1.3 client for HTTP/1.1. It runs on Perl 5.24 or newer
-with a PEM bundle of trusted CA certificates.
+Perl::Pure::TLS is an experimental TLS 1.3 client written in Perl. It lets
+you make verified HTTPS requests over HTTP/1.1 without installing OpenSSL,
+IO::Socket::SSL or Net::SSLeay. You can use it with a fork of HTTP::Tiny
+or wrap a connected TCP socket yourself.
 
-- Unix uses only Perl core modules, including core XS modules, and reads
-  random bytes from `/dev/urandom`.
-- Windows uses Strawberry Perl's bundled `Win32::API` to call
-  [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom).
-  The default root bundle comes from `Mozilla::CA`. The client does not read
-  the Windows certificate store.
+**For experiments only.** Do not use this client to protect sensitive data.
+It has not had an independent security audit, cannot guarantee constant-time
+execution and does not check certificate revocation via CRLs or OCSP.
 
-**For experiments only.** The implementation has not had an independent
-security audit. It cannot guarantee constant-time execution and does not
-check CRLs or OCSP.
+## Requirements
+
+You need Perl 5.24 or later and a current PEM file of trusted root
+certificates (a CA bundle).
+
+- On Unix the client uses only Perl core modules, including core XS modules.
+  It reads random bytes from `/dev/urandom` and looks for a system CA bundle.
+- On Windows use Strawberry Perl. The client uses the bundled `Win32::API`
+  to call [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)
+  and reads the CA bundle from `Mozilla::CA`. It does not use the Windows
+  certificate store.
 
 ## Try it with HTTP::Tiny
 
-Use the [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) that adds
-`SSL_backend`. An unmodified HTTP::Tiny may silently ignore this option.
-Check for the accessor before making a request.
-
-From the root of this checkout, set `HTTP_TINY` to the fork's directory.
+The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) adds the
+`SSL_backend` option. Start in an empty directory and run these commands
+in a Unix shell or PowerShell. The two `-I` options load the checkouts
+for this command only. Neither module needs to be installed.
 
 ```sh
-HTTP_TINY=../HTTP-Tiny
-perl -Ilib -I"$HTTP_TINY/lib" -MHTTP::Tiny -e '
-    die "Need the HTTP::Tiny fork" unless HTTP::Tiny->can("SSL_backend");
-    my $http = HTTP::Tiny->new(
-        SSL_backend => "Perl::Pure::TLS",
-        verify_SSL => 1,
-        max_redirect => 0,
-    );
-    for my $host (qw(github.com google.com)) {
-        my $r = $http->get("https://$host/");
-        die $r->{content} if $r->{status} == 599;
-        print "$host $r->{status} $r->{reason}\n";
-    }
-'
+git clone https://github.com/skaji/perl-pure-tls.git
+git clone https://github.com/skaji/HTTP-Tiny.git
+perl -Iperl-pure-tls/lib -IHTTP-Tiny/lib perl-pure-tls/eg/get.pl
 ```
 
-On Windows, run the same check in PowerShell from this checkout with the
-fork in a sibling directory. This invokes the live test and follows the
-Google redirect separately.
+The [example](eg/get.pl) sends a GET request to GitHub and Google without
+following redirects. A successful run can look like this.
 
-```powershell
-$previous = $env:PURE_TLS_LIVE
-try {
-    $env:PURE_TLS_LIVE = '1'
-    prove -I../HTTP-Tiny/lib -lv xt/live.t
-} finally {
-    $env:PURE_TLS_LIVE = $previous
-}
+```text
+github.com 200 OK
+google.com 301 Moved Permanently
 ```
 
-The fork keeps its existing IO::Socket::SSL default. The opt-in backend
-requires verification and accepts only `SSL_ca_file` in `SSL_options`.
-To choose a bundle, set `SSL_options => { SSL_ca_file => $file }` or
-`SSL_CERT_FILE`. Otherwise the client uses `Mozilla::CA` on Windows or
-checks common Unix system paths. Use a current bundle, especially with an
-older Perl distribution.
+Both servers passed certificate verification in this example. Google's
+`301` asks the client to visit a different URL. Actual responses can change.
 
-See [the module documentation](lib/Perl/Pure/TLS.pm) for direct use with a
-connected TCP socket. The client verifies the original URL host, including
-when the TCP connection goes through an HTTP CONNECT proxy.
+## Use it in a program
+
+Keep both `lib` directories on Perl's search path, as in the example above.
+The fork defaults to IO::Socket::SSL, so select Perl::Pure::TLS explicitly.
+Check for `SSL_backend` first because the HTTP::Tiny bundled with Perl may
+silently ignore an unknown option.
+
+```perl
+use HTTP::Tiny;
+
+die "Need the skaji/HTTP-Tiny fork\n" unless HTTP::Tiny->can('SSL_backend');
+
+my $http = HTTP::Tiny->new(
+    SSL_backend  => 'Perl::Pure::TLS',
+    verify_SSL   => 1,
+    max_redirect => 0,
+);
+my $res = $http->get('https://github.com/');
+die $res->{content} if $res->{status} == 599;
+print "$res->{status} $res->{reason}\n";
+```
+
+HTTP::Tiny reports connection and certificate errors with status `599`
+and puts the error message in `$res->{content}`.
+
+Server verification is mandatory. To choose a CA bundle, pass
+`SSL_options => { SSL_ca_file => $file }` to `new`. This is the only
+supported `SSL_options` entry. The client checks the explicit file first,
+then the `SSL_CERT_FILE` environment variable, then the platform default.
+An unreadable configured file is an error.
+
+To use TLS without HTTP::Tiny, pass a connected TCP socket and the original
+hostname to `Perl::Pure::TLS->connect`. The caller owns the socket and must
+close it. See the [socket example and API](lib/Perl/Pure/TLS.pm#L180) or
+run `perldoc -F lib/Perl/Pure/TLS.pm` from the perl-pure-tls checkout.
 
 ## Supported profile
 
@@ -91,18 +108,15 @@ individual distrust decisions of browsers and operating systems.
 A server may request an optional client certificate. The client replies
 with an empty certificate list. Servers that require client authentication
 cannot be used. TLS 1.2, resumption, 0-RTT and HTTP/2 are outside this profile.
-Some otherwise valid sites will fail to connect. There is no automatic fallback to another
-implementation or to unverified HTTPS.
+Some otherwise valid sites will fail to connect. The client never falls
+back to another implementation or to unverified HTTPS.
 
 ## Tests
 
-```sh
-prove -lr t
-prove -I"$HTTP_TINY/lib" -lr t xt
-PURE_TLS_LIVE=1 prove -I"$HTTP_TINY/lib" -lv xt/live.t
-```
+Run `prove -lr t` from the root of the perl-pure-tls checkout. These tests
+stay offline and work without the HTTP::Tiny fork. With Go 1.18 or later
+on your PATH, they also start a temporary HTTPS server on the loopback
+interface. The test vectors and certificate fixtures run without Go.
 
-Of these three commands, only the last contacts public sites. The loopback tests use Go 1.18+
-when available in a source checkout. The published test vectors and
-certificate fixtures run without Go. See the [development notes](develop/README.md)
-for protocol details, test coverage, limitations and reproduction commands.
+See the [development notes](develop/README.md#reproduce-the-integration-tests)
+for HTTP::Tiny integration tests and opt-in public HTTPS checks.
