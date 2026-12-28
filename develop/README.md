@@ -33,7 +33,8 @@ prerequisites. A loopback HTTPS server written in Go and OpenSSL probes can
 provide independent interoperability checks.
 
 Prioritize correctness, verification and working HTTP requests. Compare
-[benchmark results](#benchmark-chacha20) on the same machine and Perl build.
+[ChaCha20](#benchmark-chacha20) and [AES-GCM](#benchmark-aes-gcm) on the
+same machine and Perl build.
 
 The implementation depends on four external inputs.
 
@@ -89,6 +90,42 @@ record includes at least one more byte for the inner content type.
 The scalar double round in `_block` is checked in. To regenerate the loop body,
 run `perl develop/generate-chacha20.pl` and replace the contents of the
 ten-iteration loop with its output. No generator runs at install or load time.
+
+## Benchmark AES-GCM
+
+Run from the checkout root with the [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny)
+on the library path for HTTPS. The optional differential checks use Node.js.
+Neither tool is required by the AES-GCM module.
+
+```sh
+perl -Ilib develop/bench-aesgcm.pl all 7
+perl -Ilib develop/bench-aesgcm.pl stages 7 4097
+perl -Ilib develop/bench-aesgcm.pl records 7
+perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5
+/usr/bin/time -l perl -Ilib develop/bench-aesgcm.pl memory 4 16385
+perl -Ilib develop/check-aesgcm.pl random 1024
+perl -Ilib develop/check-aesgcm.pl all
+```
+
+* `raw` uses the byte-key API and works with the original library.
+  `stages` separates key expansion, the first and fourth authenticated
+  decryptions, AES counters and GHASH. The fourth large record includes
+  deferred table construction.
+* `records` compares warmed contexts with ChaCha20-Poly1305. Omitting the
+  byte count also exercises mixed lengths under one key. `all` includes
+  these three modes. Timings are medians after one discarded sample.
+  Fixed inputs and repeated nonces are for measurement only.
+* `https` times the first GET on a new connection and later GETs on one
+  verified connection. Append `short`, `4` or `16` to select one case.
+  The latter two download 10 MiB with 4 or 16 KiB server writes. The
+  benchmark restricts the offer locally and checks the negotiated suite,
+  response and connection identity.
+* `memory` retains the requested number of independent keys after 16 seals
+  each. Compare peak RSS with zero keys in a fresh process. Use
+  `/usr/bin/time -v` on Linux.
+* The checker compares seal and open with Node.js. `random` varies keys,
+  input lengths and associated data, and checks tamper rejection. `all`
+  covers every permitted data length under one AES-128 key.
 
 ## Reproduce the integration tests
 

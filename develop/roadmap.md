@@ -15,7 +15,7 @@ the [working agreement](README.md) for development conventions.
 | --- | --- | --- |
 | SHA-256 and SHA-384 key schedules | HKDF and KeySchedule | RFC 5869, RFC 8448, OpenSSL and Python expectations in `t/hkdf.t` and `t/key-schedule.t` |
 | Key exchange | X25519 and P-256 | RFC 7748 and RFC 5903 vectors in `t/x25519.t` and `t/ec.t`, P-256-only Go server |
-| Record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | NIST and RFC 8439 vectors, Node.js records before and after key updates, 64-bit sequence boundaries in `t/record.t` |
+| Record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | NIST and RFC 8439 vectors, Node.js records before and after key updates, 64-bit sequence boundaries in `t/record.t`, mixed sizes and key changes in `t/aesgcm-context.t` |
 | Handshake | Client, CipherSuite and Wire | Retry with cookie, requested group, transcript replacement, optional CertificateRequest, fragmentation and order in `t/retry.t` and `t/client.t` |
 | Server authentication | DER, X509, PKIX, RSA and EC | RFC 6979 signatures, mixed Go certificate chains, invalid signatures, DER and identity tests |
 | Distrust | Distrust and X509 | Eight original eMudhra SPKIs in `t/distrust.t`, checks on all certificate roles in `t/x509.t` |
@@ -97,23 +97,20 @@ download respectively. Check both costs and peak memory before adding
 further complexity. Include short records, sizes just above batch
 boundaries and both Perl integer widths in future comparisons.
 
-The [AES-128-GCM prototype](history.md#2026-12-28--aes-128-gcm-prototype)
-sped up repeated 10 MiB downloads by 1.38x to 1.71x over ChaCha20-Poly1305.
-Its per-key setup time and memory use make short transfers an open question.
-The next experiments should address three points.
+The [AES-GCM implementation](history.md#2026-12-29--reusable-aes-gcm-contexts)
+now uses packed AES counters and a bounded GHASH table per traffic
+direction. Run the [AES-GCM benchmarks](README.md#benchmark-aes-gcm)
+before changing the cipher order. Keep ChaCha20 first while short
+responses, table setup and concurrent memory use still favor it.
 
-1. Measure AES counter generation, GHASH and authenticated decryption
-   separately. Compare the first request with later requests on the same
-   connection, including small responses and mixed record lengths.
-2. Try packed AES planes and the S-box circuit independently of GHASH.
-   For GHASH, test a bounded set of batch sizes or reuse the suffix of a
-   larger mask for shorter inputs. Avoid allocating a new table for every
-   length a peer supplies. Keep key material local to one direction and
-   discard it on KeyUpdate.
-3. Compare both sealing and opening with independent vectors, including
-   partial blocks, invalid tags and key changes. Check 32-bit Perl, peak
-   memory with multiple connections and secret-dependent memory access
-   before considering a change to the cipher order.
+1. Measure the break-even transfer size across new and reused connections.
+   Include the fourth large record, which can pay for table construction,
+   and changes in record size after the first table has been built.
+2. Investigate reducing GHASH setup latency and peak memory while retaining
+   arbitrary lengths, fixed cache bounds and independent KeyUpdate state.
+3. Keep comparing against independent vectors on both integer widths.
+   Review timing behavior separately. Passing functional tests does not
+   establish constant-time execution in Perl.
 
 ### Trust and revocation
 

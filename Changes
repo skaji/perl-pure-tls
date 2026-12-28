@@ -1,6 +1,8 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
+  - Speed up AES-GCM records with packed counters and bounded GHASH
+    tables that are reused until the traffic key changes.
   - Verify ECDSA P-256 and P-384 signatures and RSA-PSS certificate
     signatures, including mixed RSA and EC certificate paths.
   - Support P-256 key exchange, HelloRetryRequest and cookies.

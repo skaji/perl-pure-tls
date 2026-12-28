@@ -692,3 +692,132 @@ and 16385 bytes. It rejected all 480 changes to nonces, associated data,
 ciphertexts and tags. These checks cover selected sizes on 64-bit builds.
 Timing safety, 32-bit support, arbitrary lengths and the cost of short
 requests remain open. See the [next experiments](roadmap.md#record-performance).
+
+## 2026-12-29 — Reusable AES-GCM contexts
+
+[Record](../lib/Perl/Pure/TLS/Record.pm) now prepares one
+[AES-GCM context](../lib/Perl/Pure/TLS/AESGCM.pm) per traffic key.
+The reader and writer never share one. Replacing a record on KeyUpdate
+releases the old context. Calling `seal` or `open` with a byte-string key
+still works and creates a fresh context for that call. Both AES key
+sizes use this implementation. The client still offers ChaCha20 first.
+
+### From the prototype to arbitrary records
+
+* The [earlier prototype](#2026-12-28--aes-128-gcm-prototype) handled
+  selected incoming record sizes. Both directions now support every
+  permitted length. The NIST 113-gate circuit also runs during key
+  expansion. Inlining single-use gates brought the time for ten S-box
+  evaluations on 1,040 lanes from about 196 to 157 microseconds.
+* The context caches expanded round keys and lazily prepares one of
+  eight counter layouts from 16 to 1,056 lanes. Lane zero encrypts zero
+  for H, lane one encrypts the initial counter for the tag, and subsequent
+  lanes produce the keystream. Counters are permuted before encryption
+  so four masked swaps restore block order. Direct substring rotations
+  saved about 70 microseconds per ten ShiftRows calls at 272 lanes.
+* GHASH starts with a 2 KiB basis. Expanding every input bit to a
+  16-byte mask lets string operations combine the selected products.
+  For a 65-byte record this reduced GHASH from about 158 to 33
+  microseconds compared with iterating over bits in Perl.
+* The first three padded GHASH inputs over 384 bytes use that basis.
+  Subsequent large inputs select 67, 259 or 1,027 blocks, including the
+  TLS header, partial block and length field. Only the largest table
+  built so far survives. Shorter batches use its suffix. Longer inputs
+  carry the previous sum into the next batch. A fixed 259-block limit
+  reduced memory but took about 763 microseconds for GHASH at 16,385
+  bytes, compared with 427 for 1,027 blocks before the final tuning.
+* Each row folds its tail onto a power-of-two prefix. Reducing all
+  128 remaining 64-byte groups together avoids per-row integer
+  conversions and the need for a separate 32-bit path. A bit-count
+  checksum was fast but Perl 5.40.1 implements it with data-indexed
+  lookups in `pp_pack.c`. We retained the XOR folds. The S-box uses
+  no secret-indexed substitution table. The tag check still examines
+  all 16 bytes before releasing plaintext. These observations do not
+  establish constant-time behavior or secure erasure in Perl.
+
+### Measurements
+
+Apple M2, macOS arm64, 64-bit Perl 5.44.0, Go 1.27.5 and the
+[HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0).
+See the [benchmark commands](README.md#benchmark-aes-gcm). All sizes
+below exclude the authentication tag. The old implementation at
+`cea7da1` expanded the key on every call.
+
+Median authenticated decryption times in milliseconds over nine
+samples after warm-up. The S-box column isolates `6bed40f`. First and
+fourth refer to a fresh context receiving the same record size.
+The fourth large record includes building the masks. Warm figures
+include authentication, with setup spread over previous records.
+
+| Bytes | Old AES | S-box only | First AES | Fourth AES | Warm AES | Warm ChaCha20-Poly1305 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65 | 2.4460 | 0.9035 | 0.4818 | 0.1690 | 0.1726 | 0.0651 |
+| 1,025 | 4.7942 | 2.8700 | 0.8931 | 1.3249 | 0.2504 | 0.3952 |
+| 4,097 | 12.7698 | 9.1945 | 2.3091 | 4.7920 | 0.3857 | 0.6172 |
+| 16,385 | 45.4830 | 34.3355 | 7.5450 | 17.9701 | 0.8685 | 1.8769 |
+
+Key expansion took 0.101 ms. At 4,097 and 16,385 bytes, respectively,
+counter generation took 0.225 and 0.455 ms and GHASH took 0.170 and
+0.404 ms, measured separately. Warm AES-128-GCM opened 10.13 and
+17.99 MiB/s and sealed 10.16 and 17.82 MiB/s. On Perl 5.24.4 the
+corresponding open rates were 10.83 and 21.37 MiB/s. Cycling through
+all four lengths on Perl 5.44.0 gave 11.90 MiB/s for AES and
+6.90 MiB/s for ChaCha20-Poly1305.
+
+A separate cumulative test started with a new key and opened consecutive
+records with distinct nonces. With either 4,097 or 16,385 bytes per
+record, ChaCha20 was still ahead at 32 records and AES was ahead at 64.
+At 64 records the median of seven runs was 33.45 vs 39.67 ms for the
+smaller size and 90.07 vs 121.25 ms for the larger size (AES first).
+The crossover depends on the workload and excludes the handshake.
+
+Median GET times in milliseconds for the verified loopback server,
+five samples per case after warm-up. New connections include the TLS
+handshake. The reuse runs check the same connection ID before and
+after the timed requests. Server write size can differ from record size.
+
+| Response | Connection | AES-128-GCM | ChaCha20-Poly1305 | IO::Socket::SSL with AES-128-GCM |
+| --- | --- | ---: | ---: | ---: |
+| Short | New | 198.236 | 201.125 | 2.056 |
+| Short | Reused | 0.534 | 0.396 | 0.177 |
+| 10 MiB / 4 KiB writes | New | 1212.338 | 1768.182 | 19.692 |
+| 10 MiB / 4 KiB writes | Reused | 1010.116 | 1578.781 | 16.166 |
+| 10 MiB / 16 KiB writes | New | 801.672 | 1387.307 | 10.011 |
+| 10 MiB / 16 KiB writes | Reused | 589.977 | 1195.206 | 7.813 |
+
+For reused downloads AES was 1.56x faster than ChaCha20 with 4 KiB
+writes and 2.03x faster with 16 KiB writes. It still took about
+62 and 76 times as long as IO::Socket::SSL, above the 10x goal.
+The short reused request favored ChaCha20.
+
+### Memory and checks
+
+The 259- and 1,027-block masks occupy 0.51 and 2.01 MiB respectively.
+Median peak RSS increases in MiB over a zero-context process, measured
+with `/usr/bin/time -l` across five processes per cell, include Perl
+allocations and temporary storage.
+
+| Input bytes | One key | Four keys | Eight keys |
+| ---: | ---: | ---: | ---: |
+| 4,097 | 1.70 | 4.03 | 6.73 |
+| 16,385 | 6.30 | 15.23 | 26.86 |
+
+As a separate check, four simultaneous HTTP::Tiny connections each
+streamed a response through a callback. Process RSS grew by 4.7 MiB
+with 64 KiB bodies written in 4 KiB chunks and 19.4 MiB with 10 MiB
+bodies written in 16 KiB chunks. All four connection IDs stayed the same.
+
+* On Perl 5.24.4 and 5.44.0, seal and open matched Node.js 26.15.1
+  at all 16,625 lengths from 0 through 16,624. On each Perl, 1,024
+  further AES-128 and AES-256 records matched and all 4,096 changes
+  to nonces, associated data, ciphertexts and tags were rejected.
+* All eleven stable macOS Perl series from 5.24 through 5.44 passed
+  the offline suite with the HTTP::Tiny fork. The default-backend
+  checks ran on 5.42 and 5.44 (966 tests), and skipped on earlier
+  builds without those dependencies (962 tests). Public live requests
+  were disabled. Native Linux arm64 Perl 5.42.3 passed 852 tests
+  without the Go fixture.
+* The AES and record tests passed on threaded macOS Perl 5.24.4 and
+  5.44.0 and on i686 Perl 5.40.1 with 32-bit integers under QEMU
+  (173 tests each). The i686 build also matched 44 Node.js records
+  and rejected 44 mutations, including checks at table boundaries.
