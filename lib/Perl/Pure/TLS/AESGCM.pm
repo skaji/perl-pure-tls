@@ -28,6 +28,7 @@ my sub bytes ($planes) {
 # NIST AES-SBOX-FWD-G113-A32-D27-AD6 (Boyar and Peralta).
 # https://github.com/usnistgov/Circuits/blob/master/data/slp/aes/old-2020/aes-sbox-fwd-g113-a32-d27-ad6.slp
 # The circuit numbers bits from the MSB, our planes from the LSB.
+# Inline gates used only once and keep the original names for the rest.
 my sub sub_bytes ($x) {
     my ($U0, $U1, $U2, $U3, $U4, $U5, $U6, $U7) = reverse $x->@*;
     my $t1 = $U3 ^. $U5;
@@ -49,100 +50,52 @@ my sub sub_bytes ($x) {
     my $t17 = $t14 ^. $t3;
     my $t18 = $U7 ^. $t17;
     my $t19 = $t16 ^. $t17;
-    my $t20 = $t16 ^. $t4;
     my $t21 = $t5 ^. $t17;
-    my $t22 = $t2 ^. $t21;
-    my $t23 = $U0 ^. $t21;
     my $t24 = $t8 &. $t13;
-    my $t25 = $t11 &. $t15;
-    my $t26 = $t25 ^. $t24;
-    my $t27 = $t7 &. $U7;
-    my $t28 = $t27 ^. $t24;
     my $t29 = $t2 &. $t21;
-    my $t30 = $t10 &. $t6;
-    my $t31 = $t30 ^. $t29;
-    my $t32 = $t9 &. $t18;
-    my $t33 = $t32 ^. $t29;
     my $t34 = $t3 &. $t17;
-    my $t35 = $t1 &. $t19;
-    my $t36 = $t35 ^. $t34;
-    my $t37 = $t4 &. $t16;
-    my $t38 = $t37 ^. $t34;
-    my $t39 = $t26 ^. $t14;
-    my $t40 = $t28 ^. $t38;
-    my $t41 = $t31 ^. $t36;
-    my $t42 = $t33 ^. $t38;
-    my $t43 = $t39 ^. $t36;
-    my $t44 = $t40 ^. $t20;
-    my $t45 = $t41 ^. $t22;
-    my $t46 = $t42 ^. $t23;
+    my $t36 = ($t1 &. $t19) ^. $t34;
+    my $t38 = ($t4 &. $t16) ^. $t34;
+    my $t43 = ((($t11 &. $t15) ^. $t24) ^. $t14) ^. $t36;
+    my $t44 = ((($t7 &. $U7) ^. $t24) ^. $t38) ^. ($t16 ^. $t4);
+    my $t45 = ((($t10 &. $t6) ^. $t29) ^. $t36) ^. ($t2 ^. $t21);
+    my $t46 = ((($t9 &. $t18) ^. $t29) ^. $t38) ^. ($U0 ^. $t21);
     my $t47 = $t43 ^. $t44;
     my $t48 = $t43 &. $t45;
     my $t49 = $t46 ^. $t48;
-    my $t50 = $t47 &. $t49;
-    my $t51 = $t50 ^. $t44;
-    my $t52 = $t45 ^. $t46;
-    my $t53 = $t44 ^. $t48;
-    my $t54 = $t53 &. $t52;
-    my $t55 = $t54 ^. $t46;
-    my $t56 = $t45 ^. $t55;
-    my $t57 = $t49 ^. $t55;
-    my $t58 = $t46 &. $t57;
-    my $t59 = $t58 ^. $t56;
-    my $t60 = $t49 ^. $t58;
-    my $t61 = $t51 &. $t60;
-    my $t62 = $t47 ^. $t61;
+    my $t51 = ($t47 &. $t49) ^. $t44;
+    my $t55 = (($t44 ^. $t48) &. ($t45 ^. $t46)) ^. $t46;
+    my $t58 = $t46 &. ($t49 ^. $t55);
+    my $t59 = $t58 ^. ($t45 ^. $t55);
+    my $t62 = $t47 ^. ($t51 &. ($t49 ^. $t58));
     my $t63 = $t62 ^. $t59;
     my $t64 = $t51 ^. $t55;
     my $t65 = $t51 ^. $t62;
     my $t66 = $t55 ^. $t59;
     my $t67 = $t64 ^. $t63;
     my $t68 = $t66 &. $t13;
-    my $t69 = $t59 &. $t15;
-    my $t70 = $t55 &. $U7;
     my $t71 = $t65 &. $t21;
-    my $t72 = $t62 &. $t6;
-    my $t73 = $t51 &. $t18;
-    my $t74 = $t64 &. $t17;
-    my $t75 = $t67 &. $t19;
-    my $t76 = $t63 &. $t16;
-    my $t77 = $t66 &. $t8;
-    my $t78 = $t59 &. $t11;
-    my $t79 = $t55 &. $t7;
     my $t80 = $t65 &. $t2;
-    my $t81 = $t62 &. $t10;
-    my $t82 = $t51 &. $t9;
     my $t83 = $t64 &. $t3;
-    my $t84 = $t67 &. $t1;
-    my $t85 = $t63 &. $t4;
-    my $t86 = $t83 ^. $t84;
-    my $t87 = $t78 ^. $t86;
-    my $t88 = $t77 ^. $t87;
-    my $t89 = $t68 ^. $t70;
-    my $t90 = $t69 ^. $t68;
-    my $t91 = $t71 ^. $t72;
-    my $t92 = $t80 ^. $t89;
-    my $t93 = $t75 ^. $t91;
-    my $t94 = $t76 ^. $t92;
-    my $t95 = $t93 ^. $t94;
-    my $t96 = $t91 ^. $t90;
-    my $t97 = $t71 ^. $t73;
-    my $t98 = $t81 ^. $t86;
-    my $t99 = $t89 ^. $t97;
-    my $S3 = $t88 ^. $t96;
-    my $t100 = $t74 ^. $t93;
-    my $t101 = $t82 ^. $t95;
-    my $t102 = $t98 ^. $t99;
+    my $t86 = $t83 ^. ($t67 &. $t1);
+    my $t87 = ($t59 &. $t11) ^. $t86;
+    my $t88 = ($t66 &. $t8) ^. $t87;
+    my $t89 = $t68 ^. ($t55 &. $U7);
+    my $t91 = $t71 ^. ($t62 &. $t6);
+    my $t93 = ($t67 &. $t19) ^. $t91;
+    my $t95 = $t93 ^. (($t63 &. $t16) ^. ($t80 ^. $t89));
+    my $t99 = $t89 ^. ($t71 ^. ($t51 &. $t18));
+    my $S3 = $t88 ^. ($t91 ^. (($t59 &. $t15) ^. $t68));
+    my $t100 = ($t64 &. $t17) ^. $t93;
+    my $t101 = ($t51 &. $t9) ^. $t95;
+    my $t102 = (($t62 &. $t10) ^. $t86) ^. $t99;
     my $S7 = ~. ($t80 ^. $t102);
-    my $t103 = $t83 ^. $t100;
-    my $t104 = $t87 ^. $t79;
     my $S0 = $t88 ^. $t100;
     my $S6 = ~. ($t95 ^. $t102);
     my $S4 = $t99 ^. $S3;
     my $S1 = ~. ($S3 ^. $t100);
-    my $t105 = $t101 ^. $t103;
-    my $S2 = ~. ($t105 ^. $t85);
-    my $S5 = $t104 ^. $t101;
+    my $S2 = ~. (($t101 ^. ($t83 ^. $t100)) ^. ($t63 &. $t4));
+    my $S5 = ($t87 ^. ($t55 &. $t7)) ^. $t101;
     return [$S7, $S6, $S5, $S4, $S3, $S2, $S1, $S0];
 }
 
@@ -197,6 +150,9 @@ my sub check_key ($key) {
             && (length($key) == 16 || length($key) == 32);
 }
 
+# Convert between AES column order and row order (an involution).
+my @order = (0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+
 sub encrypt_blocks ($key, $blocks) {
     check_key($key);
     die "AES-GCM requires complete blocks"
@@ -205,7 +161,6 @@ sub encrypt_blocks ($key, $blocks) {
     my $n = length($blocks) / 16;
     # Group matching byte positions from all blocks together in row
     # order so rotations operate on whole rows of the AES state.
-    my @order = (0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
     my @indices;
     for my $pos (@order) {
         push @indices, map { 16 * $_ + $pos } 0 .. $n - 1;
@@ -229,22 +184,22 @@ sub encrypt_blocks ($key, $blocks) {
 
 # Each plane holds 16 byte positions in AES row order. One byte at
 # each position carries the corresponding bit of eight counter blocks.
-my @order = (0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
-
 my sub broadcast ($bytes, $width) {
     my $bits = unpack 'b*', $bytes;
     $bits =~ tr/01/\x00\xff/;
-    my @bits = split //, $bits;
-    return [map {
+    state $indices = [map {
         my $i = $_;
-        join '', map { $bits[8 * $_ + $i] x $width } @order
+        [map { 8 * $_ + $i } @order]
     } 0 .. 7];
+    my @bits = split //, $bits;
+    $_ x= $width for @bits;
+    return [map { join '', @bits[$_->@*] } $indices->@*];
 }
 
 my sub layout ($self, $n) {
     my $width = $n / 8;
     my @keys = map { broadcast($_, $width) } $self->{keys}->@*;
-    # Lane zero generates H on the first call. The remaining lanes
+    # Lane zero encrypts the all-zero block for H. The remaining lanes
     # always start at J0 (counter 1) followed by the keystream.
     # Swap the outer and inner four lane index bits on output.
     my @counters = map { ($_ % 16) * ($n / 16) + int($_ / 16) } 0 .. $n - 1;
@@ -293,13 +248,16 @@ sub new ($class, $key) {
 }
 
 sub _material ($self, $nonce, $length) {
+    # Use fixed multiples of 16 to bound the number of cached layouts.
+    # Reserve two lanes for H and the tag mask.
     my $needed = 2 + int(($length + 15) / 16);
     my ($n) = grep { $_ >= $needed } 16, 32, 80, 144, 272, 528, 1040, 1056;
     my $width = $n / 8;
     my $keys = $self->{layouts}{$n} //= layout($self, $n);
     my $s = broadcast($nonce . ("\0" x 4), $width);
+    my $mask = ("\xfe" . ("\xff" x ($width - 1))) x 16;
     for my $i (0 .. 7) {
-        $s->[$i] &.= ("\xfe" . ("\xff" x ($width - 1))) x 16;
+        $s->[$i] &.= $mask;
         $s->[$i] ^.= $keys->[0][$i];
     }
     for my $round (1 .. $keys->$#*) {
@@ -335,9 +293,9 @@ my sub product ($basis, $x) {
     my $bits = unpack 'B*', $x;
     $bits =~ tr/01/\x00\xff/;
     $bits = unpack 'b*', $bits;
-    $bits =~ tr/01/\x00\xff/;
+    $bits =~ tr/01/\x00\x11/;
     $bits = unpack 'H*', $bits;
-    $bits =~ tr/0f/\x00\xff/;
+    $bits =~ tr/01/\x00\xff/;
     $bits &.= $basis;
     $bits ^.= substr($bits, $_, $_) for 1024, 512, 256, 128, 64, 32, 16;
     return substr($bits, 0, 16);
@@ -364,11 +322,12 @@ my sub masks ($self, $count) {
     # feedback from row 127 at the four reduction taps. Keep the
     # groups separate and insert the next power bit at the left.
     my $keep = ("\0" . ("\1" x 127)) x $count;
+    my $first = ("\1" . ("\0" x 127)) x $count;
     my $row = "\0" x length($bits);
     my @rows;
     for my $i (0 .. 126) {
         $row ^.= $last if $i == 0 || $i == 1 || $i == 2 || $i == 7;
-        $row = (("\0" . $row) &. $keep) |. (substr($bits, $i) &. ~. $keep);
+        $row = (("\0" . $row) &. $keep) |. (substr($bits, $i) &. $first);
         push @rows, pack 'B*', $row;
     }
     push @rows, pack 'B*', $last;
@@ -376,31 +335,33 @@ my sub masks ($self, $count) {
 }
 
 my sub batch ($rows, $data) {
+    $data = ("\0" x (64 - length($data))) . $data if length($data) < 64;
     my $len = length($data);
-    # Fold the tail onto the largest power-of-two prefix first,
-    # then halve that prefix. Only the first eight bytes survive.
-    my $top = 8;
-    $top *= 2 while $top * 2 < $len;
+    my $full = $len == length($rows->[0]);
+    # The suffix contains the lowest powers of H. A short final
+    # batch can be zero-extended on the left without changing its sum.
+    # Fold each row onto its largest power-of-two prefix, down to 64 bytes.
     my @sizes;
-    for (my $size = $top; $size >= 8; $size /= 2) {
-        push @sizes, $size;
+    for (my $size = 64; $size < $len; $size *= 2) {
+        unshift @sizes, $size;
     }
     my $out = '';
     for my $row ($rows->@*) {
-        my $x = $data &. (length($row) == $len ? $row : substr($row, -$len));
+        my $x = $data &. ($full ? $row : substr($row, -$len));
         $x ^.= substr($x, $_, $_) for @sizes;
-        my ($lo, $hi) = unpack 'V2', $x;
-        my $word = $lo ^ $hi;
-        $word ^= $word >> 16;
-        $word ^= $word >> 8;
-        $word ^= $word >> 4;
-        $word ^= $word >> 2;
-        $out .= ($word ^ ($word >> 1)) & 1;
+        $out .= substr($x, 0, 64);
     }
-    return pack 'B*', $out;
+    # Finish all 128 rows in parallel. Only the first byte of each
+    # group matters, so shifts crossing into the next group are harmless.
+    # Repeat on the eight bits of each byte to get the output parities.
+    $out ^.= substr($out, $_) for 32, 16, 8, 4, 2, 1;
+    $out = unpack 'b*', join '', unpack '(a1x63)*', $out;
+    $out ^.= substr($out, $_) for 4, 2, 1;
+    return pack 'B*', join '', unpack '(a1x7)*', $out;
 }
 
 sub _ghash ($self, $aad, $ciphertext) {
+    die "AES-GCM requires counter material before GHASH" unless defined $self->{h};
     my $input = $aad . ("\0" x (-length($aad) % 16))
               . $ciphertext . ("\0" x (-length($ciphertext) % 16))
               . pack('N4', 0, length($aad) * 8, 0, length($ciphertext) * 8);

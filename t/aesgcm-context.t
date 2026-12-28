@@ -3,6 +3,7 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 
 use Test::More;
+use Scalar::Util qw(weaken);
 use Digest::SHA qw(sha256_hex);
 use Perl::Pure::TLS::AESGCM;
 use Perl::Pure::TLS::Record;
@@ -31,6 +32,9 @@ for my $case (
     [   15,    16, '3d46adc9d78a6c87e9ea66706c27402913820b27fd864e2588ade690a0331c94'],
     [   16,    17, '2d07af817a0c57d35fe2e7afdd4519ed1853c1a77c797339bc12bc40c6901f56'],
     [    5,   257, 'a8467ec4ea4ffb0324434d4a830007d0ec86d6dc4bc0b24abc968c0a71b0aefb'],
+    [    5,   353, 'cb28de9fe89e1624c6eca34bf3a8df04894737ab15c067c90dc01c50993b2786'],
+    [    5,   512, 'bf24d2d6980474a015a13dd5db284a35ce2e6134db78fe3687097ea831d92ae6'],
+    [    5,  1024, 'a45f3f10f909ab6192b63fa6987ec39b53a100c4b7367bcc126cd039e797cf2a'],
     [    5,  1025, '4acff1f3e7c8d213b4df700c568807c8089705a188d2ca56a34a44e9bc5e27e4'],
     [    5,  2049, 'a6519418b65e6438a2934e740013c23e2f06d37e39cb8f5afbc4aca898075590'],
     [    5,  4096, 'fc3ef117d4ca2442fd52e4de26ad146c0f6b2fc20260aaf16ae9e49e9c075f7e'],
@@ -81,16 +85,22 @@ my @records = (
     [ 4096, '37f3d2a79ee0932c16e5b35f794d183391f79bab264efd73ba765223ca485791'],
     [16384, '3465af76f86d07b318e441f0dbb1650daa8cb98659a9130706e67b9a630e8803'],
     [ 4096, '0d6ca38e8b3c48172be6576df522148a1dd5204caca7ccca6c34ec01a45aa3ea'],
+    [ 4096, 'd5adcc68d77996264066d39b773f0712d0b95000224b6efdd6bb1419affa8fe6'],
     [ 4096, 'f198d2cbb510b3369db08e5f955fccb4f4496cfafc852247b177403245f1e5eb'],
     [16384, 'dd019359028bfef85068a391ae5b69485095b4451beefa4715fc3e34852908d1'],
     [ 4096, 'dbc217d9b1431d6df2cfe965ccdf1a3ec655cfc11bf2145c2175bb3ac8c732c6'],
+    [ 4096, '5ffce9170be0b4d9fc9fc49677a092901288bc4190bc840e01d493229cf1ba12'],
 );
 my $first;
 for my $i (0 .. $#records) {
-    if ($i == 3) {
+    if ($i == 4) {
         eval { $in->update->open(substr($first, 0, 5), substr($first, 5)) };
         like $@, qr/authentication failed/, 'reject old sequence zero under the next key';
+        my ($old_in, $old_out) = ($in->{key}, $out->{key});
+        weaken($old_in);
+        weaken($old_out);
         ($in, $out) = ($in->update, $out->update);
+        ok !defined($old_in) && !defined($old_out), 'release both AES contexts on KeyUpdate';
     }
     my ($n, $digest) = $records[$i]->@*;
     my $plain = substr($bytes, 0, $n);
