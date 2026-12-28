@@ -91,10 +91,11 @@ meaning. Use the instance method to check the selected backend.
 
 Use the [ChaCha20 benchmarks](README.md#benchmark-chacha20) to track
 block generation, Poly1305, authenticated decryption and loopback
-downloads separately. After the [Poly1305 optimization](history.md#2026-12-28--poly1305),
-ChaCha20 accounted for about 80% of a 10 MiB loopback download on the
-development Mac. Prioritize stream generation in further experiments.
-Check both integer widths when changing record authentication.
+downloads separately. The [bitsliced implementation](history.md#2026-12-28--bitsliced-chacha20)
+brought ChaCha20 and Poly1305 to about 55% and 40% of a local 10 MiB
+download respectively. Check both costs and peak memory before adding
+further complexity. Include short records, sizes just above batch
+boundaries and both Perl integer widths in future comparisons.
 
 ### Trust and revocation
 

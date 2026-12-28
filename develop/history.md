@@ -487,3 +487,100 @@ versions ran separately from the comparison above.
   on 5.44.0 and 39 on 5.24.4, where the default SSL backend was unavailable.
 * On macOS, `prove -lr t xt` passed 808 tests on each of the 11 stable
   Perl series from 5.24 through 5.44. Public HTTPS tests stayed disabled.
+
+## 2026-12-28 — Bitsliced ChaCha20
+
+The block counter is the only initial word that varies within a record.
+For large buffers, `_crypt` now generates 64, 128 or 256 blocks in
+parallel using Perl byte strings. Short messages, trailing blocks and
+the Poly1305 key at counter zero still use `_block`. This keeps the
+existing public interface, round count and authentication order.
+
+### Data layout
+
+One string holds a row of four words. For 64 blocks, each bit position
+occupies a 32-byte plane, with eight bytes per column. The most significant
+plane comes first. Moving a plane rotates every word, and permuting
+columns inside each plane aligns the diagonals.
+
+For addition, XOR identifies bits that propagate a carry and AND identifies
+bits that generate one. Five prefix steps combine spans of 1, 2, 4, 8
+and 16 bits. A substring starting one plane later shifts every word left
+without spilling into a neighboring block. The same addition handles
+the final sum with the initial state.
+
+The output starts in byte-position order. The code gathers each output
+bit with `unpack 'b*'`, maps ASCII zero and one to their byte weights,
+and combines the eight strings with OR. Six masked swaps transpose each
+64-by-64 byte matrix into block order. Only permutation indices and
+public counters are cached.
+
+### Measurements
+
+Used the [benchmark](README.md#benchmark-chacha20) on macOS arm64 with
+Perl 5.44.0 and Go 1.27.5. The old code was dfdd370 with the same scalar
+implementation as e63e32b. The new implementation was 88f313a.
+After one warm-up the primitive timings use seven samples and the
+loopback timings use five. The table shows medians.
+
+| Workload | Before | After | Speedup |
+| --- | ---: | ---: | ---: |
+| Single block | 4.572 MiB/s | 4.564 MiB/s | 1.00x |
+| ChaCha20, 4 KiB | 4.627 MiB/s | 15.871 MiB/s | 3.43x |
+| ChaCha20-Poly1305 open, 4 KiB | 3.694 MiB/s | 8.586 MiB/s | 2.32x |
+| 10 MiB HTTPS GET | 2.792 s | 1.219 s | 2.29x |
+
+Both runs used TLS_CHACHA20_POLY1305_SHA256. IO::Socket::SSL negotiated
+TLS_AES_128_GCM_SHA256 and took 12.27 and 12.74 ms respectively.
+Separate timing around `_crypt` and `_poly1305` attributed about 55%
+and 40% of the optimized download to those functions.
+
+A separate `sizes` run measured 4.32 to 14.49 MiB/s at 4097 bytes
+and 4.41 to 24.51 MiB/s at 16 KiB. The parallel path starts at 1985
+bytes. At 4097 bytes, one scalar block after a batch of 64 was faster
+than computing a batch of 128. The same tradeoff applies above 8192
+bytes. At 64 bytes and 1 KiB the scalar path remained in use.
+
+In an additional experiment a temporary copy of the Go fixture wrote
+640 chunks of 16 KiB instead of 2560 chunks of 4 KiB for the same
+10 MiB response. Five-run medians went from 2.836 to 0.931 s
+(10.74 MiB/s). Server write size affects both implementations.
+Keep the original fixture for comparisons with previous results.
+
+Parallel processing uses more memory. Across five fresh processes
+encrypting 16624 bytes 50 times, median peak process RSS reported by
+`/usr/bin/time -l` rose from 6.39 to 7.39 MiB.
+
+### Alternatives measured at 4 KiB
+
+* **Scalar operations.** Joining statements reduced the entries between
+  `enteriter` and `leaveloop` in `B::Concise` from 548 to 517 and reached
+  4.81 MiB/s. Masking sums on 64-bit builds and reusing the three
+  counter-independent first quarter rounds reached 5.17 MiB/s.
+* **Multiple scalar blocks.** Inlining one, two, four or eight independent
+  blocks per loop reached 4.59, 4.59, 3.19 and 3.28 MiB/s respectively.
+* **SWAR.** Two 32-bit lanes in a signed 64-bit integer reached about
+  5 MiB/s. Preventing cross-lane carries and masking rotations consumed
+  much of the gain.
+* **Packed strings.** XOR over strings with per-word unpacking, addition,
+  rotation and repacking reached only 1.41 MiB/s.
+* **Bitslicing.** A bit-by-bit carry chain with scalar output conversion
+  reached 1.47 MiB/s. Grouping the output conversions and caching the
+  public counter planes reached 5.50 MiB/s. Parallel prefix addition
+  and the byte transpose made the larger improvement possible.
+
+### Verification
+
+* On Perl 5.24.4 and 5.44.0 all 16625 input lengths from 0 through
+  16624 matched the scalar stream for a fixed key and nonce. Another
+  1024 cases with random keys and nonces matched the previous implementation
+  and Node.js 26.15.1 for authenticated encryption. Each record opened
+  correctly. The checked-in tests cover both sides of batch transitions
+  and include independent Node.js expectations.
+* The 129 ChaCha20-Poly1305 and record checks passed on both threaded
+  macOS builds, native Linux arm64 and i686 Perl 5.40.1 under QEMU
+  with 32-bit integers. The latter also passed a subset of 41 Node.js
+  cases. The HTTP::Tiny fork passed 43 offline checks on 5.44.0 and
+  39 on 5.24.4, where the default SSL backend was unavailable.
+* On macOS, `prove -lr t xt` passed 844 tests on each of the 11 stable
+  Perl series from 5.24 through 5.44. Public HTTPS tests stayed disabled.

@@ -57,16 +57,18 @@ times in milliseconds. The last argument sets the number of timed runs.
 
 ```sh
 perl -Ilib develop/bench-chacha20.pl all 7
+perl -Ilib develop/bench-chacha20.pl sizes 7
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-chacha20.pl https 3
 ```
 
 For a quick comparison replace `all` with one of the following modes.
-Each sample processes 256 KiB.
+Each sample processes up to 256 KiB in whole calls.
 
 | Mode | Work per call |
 | --- | --- |
-| `block` | Generate one 64-byte ChaCha20 block |
+| `block` | Generate one 64-byte ChaCha20 block with the scalar implementation |
 | `crypt` | Encrypt a 4 KiB buffer with ChaCha20 |
+| `sizes` | Measure ChaCha20 separately at sizes from 64 through 16624 bytes and compare with scalar blocks |
 | `poly1305` | Authenticate a fixed 16, 64, 1024, 4096 or 16384 byte message, reporting each size separately |
 | `open` | Authenticate and decrypt a 4 KiB record |
 
@@ -79,7 +81,12 @@ IO::Socket::SSL with TLS 1.3. It downloads 10 MiB over a reused loopback
 connection and verifies the body and connection ID. Check the negotiated
 suites in the output before comparing the two backends.
 
-The double round in `_block` is checked in. To regenerate the loop body,
+The `all` mode includes `block`, `crypt`, `poly1305` and `open`. Use
+`sizes` separately to measure the transition to [bitsliced ChaCha20](history.md#2026-12-28--bitsliced-chacha20)
+and the extra counter block at 4097 bytes. A 4 KiB TLS application
+record includes at least one more byte for the inner content type.
+
+The scalar double round in `_block` is checked in. To regenerate the loop body,
 run `perl develop/generate-chacha20.pl` and replace the contents of the
 ten-iteration loop with its output. No generator runs at install or load time.
 
