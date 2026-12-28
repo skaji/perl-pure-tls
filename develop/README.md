@@ -32,8 +32,8 @@ Test dependencies are unrestricted. Keep them separate from runtime
 prerequisites. A loopback HTTPS server written in Go and OpenSSL probes can
 provide independent interoperability checks.
 
-Prioritize correctness, verification and working HTTP requests. There are no
-latency or throughput targets. Use measurements to guide later optimization.
+Prioritize correctness, verification and working HTTP requests. Compare
+[benchmark results](#benchmark-chacha20) on the same machine and Perl build.
 
 The implementation depends on four external inputs.
 
@@ -48,6 +48,30 @@ Use controlled randomness and time in offline tests. Keep deterministic inputs
 out of the normal HTTP client path. The socket wrapper checks an explicit
 CA file, then `SSL_CERT_FILE`, then `Mozilla::CA` on Windows or common
 system bundle paths on Unix.
+
+## Benchmark ChaCha20
+
+Run from the checkout root. Each mode discards one warm-up, checks the
+result outside the timed section and reports the median and individual
+times in milliseconds. The last argument sets the number of timed runs.
+
+```sh
+perl -Ilib develop/bench-chacha20.pl all 7
+perl -Ilib -I../HTTP-Tiny/lib develop/bench-chacha20.pl https 3
+```
+
+For a quick comparison replace `all` with `block`, `crypt` or `open`.
+Each sample processes 256 KiB as individual 64-byte blocks, 4 KiB
+ChaCha20 streams or 4 KiB authenticated records, respectively.
+
+The separate `https` mode requires the HTTP::Tiny fork, Go and
+IO::Socket::SSL with TLS 1.3. It downloads 10 MiB over a reused loopback
+connection and verifies the body and connection ID. Check the negotiated
+suites in the output before comparing the two backends.
+
+The double round in `_block` is checked in. To regenerate the loop body,
+run `perl develop/generate-chacha20.pl` and replace the contents of the
+ten-iteration loop with its output. No generator runs at install or load time.
 
 ## Reproduce the integration tests
 

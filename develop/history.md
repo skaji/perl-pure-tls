@@ -346,3 +346,75 @@ example against the built modules without a system installation.
   limits of this approach.
 * The next practical step is to check what a peer observes on local
   handshake failures. See [next review and tests](roadmap.md#next-review-and-tests).
+
+## 2026-12-28 — ChaCha20 block generation
+
+The old block function called a lexical subroutine 80 times per 64 bytes.
+Each call copied four words out of an array and wrote them back. Keep all
+16 words in lexical scalars and inline the eight quarter rounds inside
+the ten-iteration loop. Each generated line pairs the XOR of the new sum
+with its rotation. The checked-in code comes from
+[one quarter-round template](generate-chacha20.pl).
+
+### Measurements
+
+On macOS arm64 with Perl 5.44.0 and Go 1.27.5, the
+[benchmark](README.md#benchmark-chacha20) gave these medians after one
+warm-up. The baseline is b6e7e5f, which exposes the original functions
+under private names for measurement. The first three rows used seven
+samples each and the download used three.
+
+| Workload | Baseline | Inlined | Speedup |
+| --- | ---: | ---: | ---: |
+| Block generation | 1.641 MiB/s | 4.513 MiB/s | 2.75x |
+| ChaCha20, 4 KiB | 1.653 MiB/s | 4.526 MiB/s | 2.74x |
+| ChaCha20-Poly1305 open, 4 KiB | 0.832 MiB/s | 1.209 MiB/s | 1.45x |
+| 10 MiB HTTPS GET | 12.181 s | 8.500 s | 1.43x |
+
+The client negotiated TLS_CHACHA20_POLY1305_SHA256. The default
+IO::Socket::SSL backend negotiated TLS_AES_128_GCM_SHA256 and took
+14.27 and 15.12 ms in the two runs. These are local HTTP client
+comparisons with different cipher suites. A separate run on Perl 5.24.4
+improved ChaCha20 throughput from 1.442 to 4.521 MiB/s.
+
+A separate block-only experiment on Perl 5.44.0 compared intermediate
+versions using seven timed samples per version.
+
+| Implementation | MiB/s |
+| --- | ---: |
+| Original | 1.68 |
+| Inline with fixed array slices | 1.94 |
+| Update fixed array elements directly | 2.64 |
+| Lexical scalars, copy back to an array for the final map | 3.24 |
+| Explicit final sums | 3.39 |
+| Enable integer arithmetic on wide builds | 3.90 |
+| Combine the addition and XOR | 4.29 |
+
+Using a bit mask for addition with integer arithmetic achieved 4.01 MiB/s
+before combining the addition and XOR. Moving the rotation mask after
+the left shift gave 3.93 MiB/s. Unrolling two double rounds or all ten
+with the same addition mask gave 3.75 or 3.06 MiB/s. Keep the loop.
+The fastest mask variant reached 4.62 MiB/s with combined operations,
+but a shared implementation using remainder avoids a second code path.
+On an i686 Perl with 32-bit integers, masking the sum of 0xffffffff and
+0xfffffffc returned 0xffffffff instead of 0xfffffffb. Keep `% WORD` and
+enable `integer` only when signed sums fit. The all-ones block test
+exercises this boundary.
+
+### Verification
+
+* Compared 1,024 random keys, nonces and inputs, including record and
+  block boundaries, against Node.js 26.15.1 and the previous implementation
+  on macOS and Linux i686 under QEMU. Node supplied raw block and AEAD
+  outputs. The previous implementation independently reproduced the AEAD
+  bytes. The new implementation also opened every record.
+* Cross-compiled Perl 5.40.1 for i686 with both `ivsize` and `ptrsize`
+  equal to 4 and `nvsize` equal to 8. All 93 ChaCha20-Poly1305 and record
+  tests passed there and on native Linux arm64.
+* On macOS, `prove -lr t xt` passed 757 tests on each of the 11 stable
+  Perl series from 5.24 through 5.44. The live HTTPS tests stayed disabled.
+  The HTTP::Tiny fork passed 43 additional offline tests on Perl 5.44.0.
+  Both threaded 5.24.4 and 5.44.0 passed the 58 ChaCha20-Poly1305 tests.
+
+Authenticated decryption still takes about 207 ms per 256 KiB compared
+with 55 ms for the stream alone. Measure Poly1305 separately next.
