@@ -870,3 +870,17 @@ and arm64 with both AES suites (48 assertions). The Go loopback checks
 also passed on both hosts, using AES in place of ChaCha20 on the custom
 arm64 kernel without that algorithm. The normal macOS suite passed
 966 assertions with the HTTP::Tiny fork.
+
+## 2026-12-29 — Shorter GHASH setup
+
+Transpose the one-block basis once and separate copies by a zero byte,
+so 16 copies of the input bit mask suffice for a product. Generate the
+first 15 rows of the long-record table bit by bit, then advance eight
+interleaved rows one byte at a time. The payload of the small basis is
+now 2,064 bytes. The public index permutation is shared across keys.
+
+On the M2 the median fourth open fell from 5.17 to 2.04 ms at 4,097
+bytes and from 20.10 to 7.35 ms at 16,385 bytes. The first opens took
+1.02 and 2.16 ms. Node differential tests passed for all lengths and
+1,024 mixed-key inputs. All 4,096 mutations failed, and all 173 i686
+AES and record assertions passed.

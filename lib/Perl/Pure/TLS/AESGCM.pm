@@ -324,20 +324,25 @@ my sub basis ($h) {
             ($d >> 1) | (($c & 1) << 31),
         );
     }
-    return join '', @basis;
+    # Store the 128 contributions in 16 copies of the input's bit
+    # order. One extra zero per copy makes offset 129*j+i congruent
+    # to i+j modulo 16. Keep the corresponding output byte there.
+    # Every input bit now meets all 16 output bytes once. The index
+    # permutation is public and shared across traffic keys.
+    state $order = [map {
+        my $j = $_;
+        (map { 16 * $_ + (($_ + $j) % 16) } 0 .. 127), 2048
+    } 0 .. 15];
+    my @values = unpack 'C*', join '', @basis, "\0";
+    return pack 'C*', @values[$order->@*];
 }
 
 my sub product ($basis, $x) {
-    # Spread each bit to a 16-byte mask, then XOR the selected products.
     my $bits = unpack 'B*', $x;
     $bits =~ tr/01/\x00\xff/;
-    $bits = unpack 'b*', $bits;
-    $bits =~ tr/01/\x00\x11/;
-    $bits = unpack 'H*', $bits;
-    $bits =~ tr/01/\x00\xff/;
-    $bits &.= $basis;
-    $bits ^.= substr($bits, $_, $_) for 1024, 512, 256, 128, 64, 32, 16;
-    return substr($bits, 0, 16);
+    my $selected = $basis &. (($bits . "\0") x 16);
+    $selected ^.= substr($selected, $_, $_) for 2048, 1024, 512, 256, 128, 64, 32, 16;
+    return substr($selected, 0, 16);
 }
 
 # Build a linear map from a whole batch of input blocks to 128
@@ -365,13 +370,28 @@ my sub masks ($self, $count) {
     my $row = "\0" x length($bits);
     # Store the matrix in tiles of 32 output bits by eight input
     # blocks. One string operation can then process 32 rows at once.
-    my @groups;
+    # After tap 7 the recurrence only shifts. Advance each of eight
+    # interleaved sequences in whole bytes. For i >= 15 the new first
+    # byte is bits 127-i through 134-i of row 127 in every block.
+    my $keep_bytes = ("\0" . ("\xff" x 15)) x $count;
+    my $first_byte = ("\xff" . ("\0" x 15)) x $count;
+    my (@groups, @recent, @align);
     for my $i (0 .. 127) {
-        $row ^.= $last if $i == 0 || $i == 1 || $i == 2 || $i == 7;
-        $row = (("\0" . $row) &. $keep) |. (substr($bits, $i) &. $first);
+        my $packed;
+        if ($i < 15) {
+            $row ^.= $last if $i == 0 || $i == 1 || $i == 2 || $i == 7;
+            $row = (("\0" . $row) &. $keep) |. (substr($bits, $i) &. $first);
+            $packed = pack 'B*', $row;
+        } else {
+            my $offset = 127 - $i;
+            my $last_row = $align[$offset % 8] //= pack 'B*', substr($last, $offset % 8);
+            $packed = (("\0" . $recent[$i % 8]) &. $keep_bytes)
+                    |. (substr($last_row, int($offset / 8)) &. $first_byte);
+        }
+        $recent[$i % 8] = $packed;
         my $group = $groups[int($i / 32)] //= [];
         my $j = 0;
-        $group->[$j++] .= $_ for unpack '(a128)*', pack 'B*', $row;
+        $group->[$j++] .= $_ for unpack '(a128)*', $packed;
     }
     return { groups => \@groups, width => $count * 16 };
 }
