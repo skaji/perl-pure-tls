@@ -90,7 +90,10 @@ my sub flush ($self) {
 
 # Read one chunk in nonblocking mode. A false return asks receive()
 # to retry under the same deadline.
-sub _read_chunk ($self, $limit = 32768) {
+sub _read_chunk ($self, $limit = undef) {
+    # Leave room for several complete records on a busy socket. The
+    # nonblocking read still returns immediately for a short response.
+    $limit //= $self->{client}->connected ? 131072 : 32768;
     my $n = sysread($self->{fh}, my $bytes, $limit);
     return 0 if !defined($n) && retry();
     die "TLS read failed: $!" unless defined $n;

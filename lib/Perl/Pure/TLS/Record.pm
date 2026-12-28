@@ -68,4 +68,36 @@ sub open ($self, $header, $ciphertext) {
     return ($type, $inner);
 }
 
+# Only commit a run of complete, unpadded application records. A control
+# record may change the key for everything that follows. Stop at that
+# point and let the ordinary record parser replay the run in order.
+sub _open_batch ($self, $wire, $size) {
+    return if utf8::is_utf8($wire);
+    # Require at least 1 KiB plus the inner type and tag, and keep
+    # sequence carries between the two words in the scalar path.
+    return unless $size >= 1041 && $size <= 16401
+        && ($self->{suite}{id} == 0x1301 || $self->{suite}{id} == 0x1302)
+        && $self->{high} <= 0xffffffff && $self->{seq} <= 0xffffffff - 4;
+    my $stride = $size + 5;
+    my $header = pack('Cnn', 23, 0x0303, $size);
+    return unless length($wire) >= 2 * $stride && substr($wire, 0, 5) eq $header
+        && substr($wire, $stride, 5) eq $header;
+    my $count = length($wire) >= 4 * $stride && substr($wire, 2 * $stride, 5) eq $header
+        && substr($wire, 3 * $stride, 5) eq $header ? 4 : 2;
+    my $nonce = $self->{iv} ^. pack('x4NN', $self->{high}, $self->{seq});
+    my $key = $self->{key};
+    my ($gap, $bytes) = $key->_batch_material($nonce, $self->{seq}, $count, $size - 16);
+    my $body = '';
+    for my $j (0 .. $count - 1) {
+        my $inner = $key->_open_with(
+            substr($bytes, $j * $gap + 16, 16), substr($bytes, $j * $gap + 32, $size - 16),
+            $header, substr($wire, $j * $stride + 5, $size),
+        );
+        return unless chop($inner) eq "\x17";
+        $body .= $inner;
+    }
+    $self->{seq} += $count;
+    return ($count * $stride, $body);
+}
+
 1;

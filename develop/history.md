@@ -910,3 +910,26 @@ key agreements, Go RSA-PSS signatures at 2049, 2052, 2053 and 4096 bits,
 and rejection of altered messages. Both narrow paths ran under QEMU.
 The Go fixture generator passed formatting, build, test and lint checks
 in a temporary module.
+
+## 2026-12-29 — Batch adjacent application records
+
+A nonblocking read can now collect up to 128 KiB on an established
+connection. When two or four complete AES records of the same size are
+already available, interleave their distinct counters in the same AES
+planes. Verify each record with its own tag and sequence number. Only a
+run of unpadded application records can advance the sequence in bulk.
+Stop at the first different inner type or padding and replay under the
+normal parser before inspecting subsequent records with possibly new keys.
+
+Keep masks for at most 520 GHASH blocks per direction and fold their
+columns diagonally to reduce the cost of the final parity calculation.
+The largest mask table is now about 1 MiB. With the new handshake and
+one process, initial M2 medians for reused connections were 434 / 336 ms
+for 10 MiB at 4 / 16 KiB writes. The preceding reusable-context version
+took 1,010 / 590 ms.
+
+Added offline tests with independent ciphertext digests for both AES
+suites and all batch sizes. Separate Node.js cases covered padding,
+fragmented controls, KeyUpdate inside a batch and corruptions in each
+lane on 5.24 and 5.44. The ordinary suite passed 1,025 assertions, and
+the HTTP::Tiny fork passed its 544 offline assertions.

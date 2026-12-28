@@ -213,10 +213,11 @@ sub encrypt_blocks ($key, $blocks) {
 
 # Store counters in groups of 16. Group j holds counters
 # j + k * (n / 16) for k in 0..15, matching the transpose on output.
-# Eleven planes suffice for all batch sizes through 1056 blocks.
-my sub counter_planes ($n) {
+# For a batch of records each group holds 16/count lanes per record.
+# Eleven planes suffice for up to 1056 counters per record.
+my sub counter_planes ($n, $count) {
     my $groups = $n / 16;
-    my @first = map { $_ * $groups } 0 .. 15;
+    my @first = map { ($_ % (16 / $count)) * $groups } 0 .. 15;
     my @slice = map {
         my $bit = $_;
         unpack 'v', pack 'b*', join '', map { ($_ >> $bit) & 1 } @first
@@ -235,14 +236,14 @@ my sub counter_planes ($n) {
     return \@planes;
 }
 
-my sub layout ($self, $n) {
+my sub layout ($self, $n, $count) {
     my $width = $n / 8;
     my @keys = map { broadcast($self->{keys}[$_], $width) } 0 .. $self->{keys}->$#* - 1;
     # The counter permutation depends only on the public batch size.
     # Lane zero encrypts the all-zero block for H. The remaining lanes
     # always start at J0 (counter 1) followed by the keystream.
     state %counters;
-    my $planes = $counters{$n} //= counter_planes($n);
+    my $planes = $counters{$count}{$n} //= counter_planes($n, $count);
     for my $i (0 .. 7) {
         substr($keys[0][$i], 15 * $width, $width) ^.= $planes->[$i];
         substr($keys[0][$i], 11 * $width, $width) ^.= $planes->[8 + $i] if $i < 3;
@@ -257,18 +258,17 @@ my sub unpack_stream ($s, $n) {
         my @row = unpack "(a$width)16", $_;
         unpack 'b*', join '', @row[@final]
     } $s->@*;
-    my $bytes = $bits[0] &. ("\x01" x (16 * $n));
-    $bytes |.= $bits[1] =~ tr/01/\x00\x02/r;
-    $bytes |.= $bits[2] =~ tr/01/\x00\x04/r;
-    $bytes |.= $bits[3] =~ tr/01/\x00\x08/r;
-    $bytes |.= $bits[4] =~ tr/01/\x00\x10/r;
-    $bytes |.= $bits[5] =~ tr/01/\x00\x20/r;
-    $bytes |.= $bits[6] =~ tr/01/\x00\x40/r;
-    $bytes |.= $bits[7] =~ tr/01/\x00\x80/r;
-
+    my $bytes = ($bits[0] &. ("\x01" x (16 * $n)))
+        |. ($bits[1] =~ tr/01/\x00\x02/r)
+        |. ($bits[2] =~ tr/01/\x00\x04/r)
+        |. ($bits[3] =~ tr/01/\x00\x08/r)
+        |. ($bits[4] =~ tr/01/\x00\x10/r)
+        |. ($bits[5] =~ tr/01/\x00\x20/r)
+        |. ($bits[6] =~ tr/01/\x00\x40/r)
+        |. ($bits[7] =~ tr/01/\x00\x80/r);
     # Exchange the byte position with the low four lane bits, leaving
     # the middle index unchanged. Each swap moves (n - 1) * step bytes.
-    # The table depends only on the eight public batch sizes.
+    # The table depends only on the public batch sizes.
     state %masks;
     my $table = $masks{$n} //= [map {
         my $step = $_;
@@ -280,8 +280,7 @@ my sub unpack_stream ($s, $n) {
     for my $entry ($table->@*) {
         my ($offset, $mask) = $entry->@*;
         my $swap = ($bytes ^. substr($bytes, $offset)) &. $mask;
-        $bytes ^.= $swap;
-        $bytes ^.= ("\0" x $offset) . $swap;
+        $bytes = $bytes ^. $swap ^. (("\0" x $offset) . $swap);
     }
     return $bytes;
 }
@@ -291,23 +290,56 @@ sub new ($class, $key) {
     return bless { keys => [round_keys($key)], seen => 0 }, $class;
 }
 
+my sub counters ($self, $nonce, $n, $count, $seq) {
+    my $width = $n / 8;
+    my $keys = $self->{layouts}{$count}{$n} //= layout($self, $n, $count);
+    my $s = broadcast($nonce . ("\0" x 4), $width);
+    my $lanes = 16 / $count;
+    my $groups = $n / 16;
+    # Only the public sequence number changes between these records.
+    # Each increment can affect positions 11, 10, 9 and 8 of the nonce,
+    # at positions 14, 10, 6 and 2 in row order.
+    for my $j (1 .. $count - 1) {
+        my $select = pack('v', ((1 << $lanes) - 1) << ($lanes * $j)) x $groups;
+        my $diff = $seq ^ ($seq + $j);
+        for (my $i = 0; $diff; ++$i, $diff >>= 1) {
+            next unless $diff & 1;
+            my $pos = $order[11 - int($i / 8)];
+            substr($s->[$i % 8], $pos * $width, $width) ^.= $select;
+        }
+    }
+    # First lane of each record encrypts the all-zero block for H.
+    my $zero = $count == 1 ? "\xfe\xff" : $count == 2 ? "\xfe\xfe" : "\xee\xee";
+    my $mask = ($zero . ("\xff" x ($width - 2))) x 16;
+    for my $i (0 .. 7) {
+        $s->[$i] = ($s->[$i] &. $mask) ^. $keys->[0][$i];
+    }
+    $s = rounds($s, $width, $keys);
+    my $bytes = unpack_stream($s, $n) ^. ($self->{keys}[-1] x $n);
+    $self->{h} //= substr($bytes, 0, 16);
+    return $bytes;
+}
+
 sub _material ($self, $nonce, $length) {
     # Use fixed multiples of 16 to bound the number of cached layouts.
     # Reserve two lanes for H and the tag mask.
     my $needed = 2 + int(($length + 15) / 16);
     my ($n) = grep { $_ >= $needed } 16, 32, 80, 144, 272, 528, 1040, 1056;
-    my $width = $n / 8;
-    my $keys = $self->{layouts}{$n} //= layout($self, $n);
-    my $s = broadcast($nonce . ("\0" x 4), $width);
-    my $mask = ("\xfe" . ("\xff" x ($width - 1))) x 16;
-    for my $i (0 .. 7) {
-        $s->[$i] &.= $mask;
-        $s->[$i] ^.= $keys->[0][$i];
-    }
-    $s = rounds($s, $width, $keys);
-    my $bytes = unpack_stream($s, $n) ^. ($self->{keys}[-1] x $n);
-    $self->{h} //= substr($bytes, 0, 16);
+    my $bytes = counters($self, $nonce, $n, 1, 0);
     return (substr($bytes, 16, 16), substr($bytes, 32, $length));
+}
+
+# Interleave two or four consecutive TLS nonces in each group of
+# 16 lanes. The transpose returns a separate H, tag mask and stream
+# for every record. Fixed capacities bound all per-key layouts.
+sub _batch_material ($self, $nonce, $seq, $count, $length) {
+    die "Unsupported AES-GCM batch" unless ($count == 2 || $count == 4)
+        && $length >= 1025 && $length <= 16385 && $seq >= 0 && $seq <= 0xffffffff - $count;
+    my ($capacity) = grep { $_ >= $length } 1025, 2049, 4097, 8193, 16385;
+    my $lanes = 16 / $count;
+    my $needed = 2 + int(($capacity + 15) / 16);
+    my $n = 16 * int(($needed + $lanes - 1) / $lanes);
+    return ($n * 16 / $count, counters($self, $nonce, $n, $count, $seq));
 }
 
 # SP 800-38D, section 6.3. Multiply by H without indexing a table
@@ -393,32 +425,49 @@ my sub masks ($self, $count) {
         my $j = 0;
         $group->[$j++] .= $_ for unpack '(a128)*', $packed;
     }
+    # Each tile contains 32 mask rows and 128 input columns. Rotate
+    # column c by c rows, in five masked shifts. Append one zero to
+    # each row so byte 129*r+c now belongs to output bit (r+c) % 32.
+    # This keeps the 32 accumulators consecutive after folding.
+    for my $step (1, 2, 4, 8, 16) {
+        my $mask = (("\0" x $step) . ("\xff" x $step)) x (2048 / $step);
+        my $shift = 128 * $step;
+        for my $r (@groups) {
+            for my $m ($r->@*) {
+                my $rot = substr($m, $shift) . substr($m, 0, $shift);
+                $m ^.= (($m ^. $rot) &. $mask);
+            }
+        }
+    }
+    for my $r (@groups) {
+        $_ = pack '(a129)*', unpack '(a128)*', $_ for $r->@*;
+    }
     return { groups => \@groups, width => $count * 16 };
 }
 
 my sub batch ($table, $data) {
     $data = ("\0" x (-length($data) % 128)) . $data;
-    # The lowest powers of H are on the right. Skip all-zero tiles
-    # on the left and replicate each remaining stripe across 32 rows.
-    my @v = map { $_ x 32 } unpack '(a128)*', $data;
+    # Match the mask tile's 129-byte stride. Repeating a chunk 32
+    # times pairs every input column with each output bit once.
+    my @v = map { scalar ($_ . "\0") x 32 } unpack '(a128)*', $data;
     my $out = '';
     for my $r ($table->{groups}->@*) {
         my $k = $r->@* - @v;
         my $x = '';
         my $i = 0;
         while ($i + 4 <= @v) {
-            $x ^.= ($r->[$k++] &. $v[$i++])
+            $x = $x ^. ($r->[$k++] &. $v[$i++])
                 ^. ($r->[$k++] &. $v[$i++])
                 ^. ($r->[$k++] &. $v[$i++])
                 ^. ($r->[$k++] &. $v[$i++]);
         }
-        $x ^.= $r->[$k++] &. $v[$i++] while $i < @v;
-        $out .= $x;
+        $x = $x ^. ($r->[$k++] &. $v[$i++]) while $i < @v;
+        # Fold 129 groups of 32 bytes. Merge the final group into
+        # the first before halving the remaining 128 groups.
+        $x ^.= substr($x, $_, $_) for 4096, 2048, 1024, 512, 256, 128, 64, 32;
+        $out .= substr($x, 0, 32);
     }
-    # Reduce each row to its parity. Only the first byte of every
-    # 128-byte row is used, so a shift crossing a boundary is harmless.
-    $out ^.= substr($out, $_) for 64, 32, 16, 8, 4, 2, 1;
-    $out = unpack 'b*', join '', unpack '(a1x127)*', $out;
+    $out = unpack 'b*', $out;
     $out ^.= substr($out, $_) for 4, 2, 1;
     return pack 'B*', join '', unpack '(a1x7)*', $out;
 }
@@ -439,11 +488,10 @@ sub _ghash ($self, $aad, $ciphertext) {
         }
         return $sum;
     }
-    # Only grow through fixed sizes. Each includes a header block,
-    # a partial block for the TLS type and the final length block,
-    # rounded up to a whole number of eight-block tiles.
+    # Only grow through fixed sizes. Stop at 520 blocks (about 1 MiB
+    # of masks per traffic key). Two passes cover a full TLS record.
     my $rows = $self->{rows};
-    my $count = $len <= 72 * 16 ? 72 : $len <= 264 * 16 ? 264 : 1032;
+    my $count = $len <= 72 * 16 ? 72 : $len <= 264 * 16 ? 264 : 520;
     if (!$rows || $rows->{width} < $count * 16) {
         $self->{rows} = $rows = masks($self, $count);
     }
@@ -479,9 +527,13 @@ sub seal ($key, $nonce, $aad, $plaintext) {
 
 sub open ($key, $nonce, $aad, $ciphertext) {
     check_inputs($key, $nonce, $aad, $ciphertext, 16);
-    my $tag = substr($ciphertext, -16, 16, '');
     my $ctx = ref($key) ? $key : __PACKAGE__->new($key);
-    my ($mask, $stream) = $ctx->_material($nonce, length($ciphertext));
+    my ($mask, $stream) = $ctx->_material($nonce, length($ciphertext) - 16);
+    return $ctx->_open_with($mask, $stream, $aad, $ciphertext);
+}
+
+sub _open_with ($ctx, $mask, $stream, $aad, $ciphertext) {
+    my $tag = substr($ciphertext, -16, 16, '');
     my $expected = $mask ^. $ctx->_ghash($aad, $ciphertext);
     die "AES-GCM authentication failed" if unpack('%32C*', $tag ^. $expected);
     return $ciphertext ^. $stream;

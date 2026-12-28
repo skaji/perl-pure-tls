@@ -230,6 +230,17 @@ sub feed ($self, $chunk) {
             my ($type, $size) = unpack('Cx2n', $self->{wire});
             die "Oversized TLS record" if $size > ($type == 23 ? 16401 : 16384);
             last if length($self->{wire}) < 5 + $size;
+            # Never wait for more input to fill a batch or skip a
+            # handshake fragment, idle limit or handshake state check.
+            if ($type == 23 && $size >= 1041 && length($self->{wire}) >= 2 * (5 + $size)
+                && $self->connected && !length($self->{fragment}) && $self->{idle} < 1024) {
+                my ($used, $body) = $self->{reader}->_open_batch($self->{wire}, $size);
+                if ($used) {
+                    substr($self->{wire}, 0, $used, '');
+                    $self->_content(23, $body);
+                    next;
+                }
+            }
             my $header = substr($self->{wire}, 0, 5, '');
             my $bytes = substr($self->{wire}, 0, $size, '');
             die "Too many non-application records" if ++$self->{idle} > 1024;
