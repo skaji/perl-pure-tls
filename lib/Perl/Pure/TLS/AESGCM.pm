@@ -167,25 +167,27 @@ my sub round_keys ($key) {
     return @keys;
 }
 
-my sub rotate ($s, $n) { return substr($s, $n) . substr($s, 0, $n) }
-
 my sub shift_rows ($s, $n) {
-    my $width = 4 * $n;
-    for my $plane ($s->@*) {
-        my @row = unpack "(a$width)4", $plane;
-        $row[$_] = rotate($row[$_], $_ * $n) for 1 .. 3;
-        $plane = join '', @row;
+    # Rotate each row by its index, in units of one byte position.
+    my ($n2, $n3, $n4, $n5, $n8, $n10, $n12, $n15) = map { $_ * $n } 2, 3, 4, 5, 8, 10, 12, 15;
+    for ($s->@*) {
+        $_ = substr($_, 0, $n4)
+           . substr($_, $n5, $n3) . substr($_, $n4, $n)
+           . substr($_, $n10, $n2) . substr($_, $n8, $n2)
+           . substr($_, $n15) . substr($_, $n12, $n3);
     }
 }
 
 my sub mix_columns ($s, $n) {
     # Each byte gets XORed with its column sum and twice the XOR of
     # itself and the byte below it (wrapping from row 3 to row 0).
-    my @diff = map { $_ ^. rotate($_, 4 * $n) } $s->@*;
+    my $row = 4 * $n;
+    my $half = 8 * $n;
+    my @diff = map { $_ ^. (substr($_, $row) . substr($_, 0, $row)) } $s->@*;
     my @twice = @diff[7, 0 .. 6];
     $twice[$_] ^.= $diff[7] for 1, 3, 4;
     for my $i (0 .. 7) {
-        $s->[$i] ^.= $twice[$i] ^. $diff[$i] ^. rotate($diff[$i], 8 * $n);
+        $s->[$i] ^.= $twice[$i] ^. $diff[$i] ^. (substr($diff[$i], $half) . substr($diff[$i], 0, $half));
     }
 }
 
@@ -287,7 +289,7 @@ my sub unpack_stream ($s, $n) {
 
 sub new ($class, $key) {
     check_key($key);
-    return bless { keys => [round_keys($key)] }, $class;
+    return bless { keys => [round_keys($key)], seen => 0 }, $class;
 }
 
 sub _material ($self, $nonce, $length) {
@@ -311,10 +313,9 @@ sub _material ($self, $nonce, $length) {
     return (substr($bytes, 16, 16), substr($bytes, 32, $length));
 }
 
-sub _ghash ($self, $aad, $ciphertext) {
-    my $h = $self->{h};
-    # Precompute H times each of the 128 basis elements. In the GCM
-    # convention the most significant bit represents the constant term.
+# SP 800-38D, section 6.3. Multiply by H without indexing a table
+# by bits of the running sum. MSB first, with x^128 = x^7+x^2+x+1.
+my sub basis ($h) {
     my @basis;
     my ($a, $b, $c, $d) = unpack 'N4', $h;
     for (1 .. 128) {
@@ -326,19 +327,106 @@ sub _ghash ($self, $aad, $ciphertext) {
             ($d >> 1) | (($c & 1) << 31),
         );
     }
+    return join '', @basis;
+}
 
+my sub product ($basis, $x) {
+    # Spread each bit to a 16-byte mask, then XOR the selected products.
+    my $bits = unpack 'B*', $x;
+    $bits =~ tr/01/\x00\xff/;
+    $bits = unpack 'b*', $bits;
+    $bits =~ tr/01/\x00\xff/;
+    $bits = unpack 'H*', $bits;
+    $bits =~ tr/0f/\x00\xff/;
+    $bits &.= $basis;
+    $bits ^.= substr($bits, $_, $_) for 1024, 512, 256, 128, 64, 32, 16;
+    return substr($bits, 0, 16);
+}
+
+# Build a linear map from a whole batch of input blocks to 128
+# output bits. Block j (counting from the end, starting at 1)
+# contributes its product with H^j. Each row selects the input bits
+# whose parity gives one output bit.
+my sub masks ($self, $count) {
+    my $h = $self->{h};
+    my $basis = $self->{basis};
+    my @powers = ($h);
+    push @powers, product($basis, $powers[-1]) for 2 .. $count;
+    my $bits = unpack 'B*', join '', reverse @powers;
+    my $last = join '', map { scalar reverse $_ } unpack '(a128)*', $bits;
+    # Output bit 127 is the reversed power with the three additional
+    # reduction terms from bits 6, 1 and 0, within each 128-bit group.
+    for my $shift (121, 126, 127) {
+        my $mask = (("\0" x $shift) . ("\1" x (128 - $shift))) x $count;
+        $last ^.= (("\0" x $shift) . $last) &. $mask;
+    }
+    # Advancing one output bit shifts the previous row right, with
+    # feedback from row 127 at the four reduction taps. Keep the
+    # groups separate and insert the next power bit at the left.
+    my $keep = ("\0" . ("\1" x 127)) x $count;
+    my $row = "\0" x length($bits);
+    my @rows;
+    for my $i (0 .. 126) {
+        $row ^.= $last if $i == 0 || $i == 1 || $i == 2 || $i == 7;
+        $row = (("\0" . $row) &. $keep) |. (substr($bits, $i) &. ~. $keep);
+        push @rows, pack 'B*', $row;
+    }
+    push @rows, pack 'B*', $last;
+    return \@rows;
+}
+
+my sub batch ($rows, $data) {
+    my $len = length($data);
+    # Fold the tail onto the largest power-of-two prefix first,
+    # then halve that prefix. Only the first eight bytes survive.
+    my $top = 8;
+    $top *= 2 while $top * 2 < $len;
+    my @sizes;
+    for (my $size = $top; $size >= 8; $size /= 2) {
+        push @sizes, $size;
+    }
+    my $out = '';
+    for my $row ($rows->@*) {
+        my $x = $data &. (length($row) == $len ? $row : substr($row, -$len));
+        $x ^.= substr($x, $_, $_) for @sizes;
+        my ($lo, $hi) = unpack 'V2', $x;
+        my $word = $lo ^ $hi;
+        $word ^= $word >> 16;
+        $word ^= $word >> 8;
+        $word ^= $word >> 4;
+        $word ^= $word >> 2;
+        $out .= ($word ^ ($word >> 1)) & 1;
+    }
+    return pack 'B*', $out;
+}
+
+sub _ghash ($self, $aad, $ciphertext) {
     my $input = $aad . ("\0" x (-length($aad) % 16))
               . $ciphertext . ("\0" x (-length($ciphertext) % 16))
               . pack('N4', 0, length($aad) * 8, 0, length($ciphertext) * 8);
+    my $len = length($input);
     my $sum = "\0" x 16;
-    for (my $pos = 0; $pos < length($input); $pos += 16) {
-        my $x = $sum ^. substr($input, $pos, 16);
-        $sum = "\0" x 16;
-        # vec() numbers bits from the low end of each byte.
-        for my $i (0 .. 127) {
-            my $mask = chr(255 * vec($x, $i ^ 7, 1)) x 16;
-            $sum ^.= $basis[$i] &. $mask;
+    my $basis = $self->{basis} //= basis($self->{h});
+    # Small records and one-off keys need only the 2 KiB basis.
+    if ($len <= 384 || $self->{seen} < 3) {
+        ++$self->{seen} if $len > 384;
+        for (my $pos = 0; $pos < $len; $pos += 16) {
+            $sum = product($basis, $sum ^. substr($input, $pos, 16));
         }
+        return $sum;
+    }
+    # Only grow through fixed sizes. Each includes a header block,
+    # a partial block for the TLS type and the final length block.
+    my $rows = $self->{rows};
+    my $count = $len <= 67 * 16 ? 67 : $len <= 259 * 16 ? 259 : 1027;
+    if (!$rows || length($rows->[0]) < $count * 16) {
+        $self->{rows} = $rows = masks($self, $count);
+    }
+    my $width = length($rows->[0]);
+    for (my $pos = 0; $pos < $len; $pos += $width) {
+        my $part = substr($input, $pos, $width);
+        $part ^.= $sum;
+        $sum = batch($rows, $part);
     }
     return $sum;
 }

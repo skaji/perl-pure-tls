@@ -12,10 +12,13 @@ use Perl::Pure::TLS::KeySchedule qw(expand_label);
 # between directions or carry it across a change of keys.
 sub new ($class, $secret, $suite = cipher_suite(0x1301)) {
     die "Wrong TLS traffic secret length" unless 8 * length($secret) == $suite->{bits};
+    # KeyUpdate replaces this object, including the direction's
+    # expanded keys and any lazily built authentication tables.
+    my $key = expand_label($secret, 'key', '', $suite->{key_size});
     return bless {
         suite  => $suite,
         secret => $secret,
-        key    => expand_label($secret, 'key', '', $suite->{key_size}),
+        key    => $suite->{prepare} ? $suite->{prepare}->($key) : $key,
         iv     => expand_label($secret, 'iv', '', 12),
         seq    => 0,
         high   => 0,

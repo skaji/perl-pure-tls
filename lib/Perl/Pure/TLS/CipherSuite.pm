@@ -10,7 +10,7 @@ use Perl::Pure::TLS::ChaCha20Poly1305 ();
 
 our @EXPORT_OK = qw(cipher_suite offered_suites);
 
-# In preference order. ChaCha20 is faster here without hardware AES.
+# In preference order. Keep ChaCha20 first for short transfers.
 # Use the same entries to build the offer, validate the server's
 # selection and drive the transcript and record protection.
 my @suites = (
@@ -21,11 +21,13 @@ my @suites = (
     },
     {
         id => 0x1301, name => 'TLS_AES_128_GCM_SHA256', bits => 256, key_size => 16,
+        prepare => sub ($key) { Perl::Pure::TLS::AESGCM->new($key) },
         seal => \&Perl::Pure::TLS::AESGCM::seal,
         open => \&Perl::Pure::TLS::AESGCM::open,
     },
     {
         id => 0x1302, name => 'TLS_AES_256_GCM_SHA384', bits => 384, key_size => 32,
+        prepare => sub ($key) { Perl::Pure::TLS::AESGCM->new($key) },
         seal => \&Perl::Pure::TLS::AESGCM::seal,
         open => \&Perl::Pure::TLS::AESGCM::open,
     },
