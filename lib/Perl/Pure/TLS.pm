@@ -49,7 +49,11 @@ sub reusable ($self) {
         && $self->{client}->idle;
 }
 
-my $monotonic = eval { Time::HiRes::CLOCK_MONOTONIC() };
+# Strawberry Perl 5.24 exposes CLOCK_MONOTONIC but not clock_gettime.
+my $monotonic = eval {
+    my $id = Time::HiRes::CLOCK_MONOTONIC();
+    defined(Time::HiRes::clock_gettime($id)) ? $id : undef;
+};
 my sub now () {
     return defined $monotonic ? Time::HiRes::clock_gettime($monotonic) : Time::HiRes::time();
 }

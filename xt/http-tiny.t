@@ -31,7 +31,7 @@ my ($ok, $why) = $http->can_ssl;
 ok $ok, 'backend and CA bundle available' or diag $why;
 is $http->SSL_backend, $backend, 'selected backend';
 my $first = $http->get($url, {peer => $peer});
-is $first->{status}, 200, 'direct GET' or diag $first->{content};
+is $first->{status}, 200, 'direct GET' or BAIL_OUT($first->{content});
 like $first->{content}, qr/\ATLSv1\.3 localhost \d+\n\z/, 'SNI uses URL hostname, not peer';
 isa_ok $http->{handle}{tls}, $backend;
 ok $http->connected, 'can keep socket alive';

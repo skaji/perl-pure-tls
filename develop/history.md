@@ -158,3 +158,32 @@ The client requires Unix entropy. The tested interpreters are 64-bit.
 The next priority is an independent review of server authentication and
 protocol failure handling. See the [remaining work](roadmap.md#remaining-work)
 before widening the negotiated algorithms.
+
+## 2026-12-28 — Strawberry Perl on Windows
+
+The owner approved modules bundled with Strawberry Perl for native Windows
+only. Unix keeps the Perl 5.24 core-only dependency policy. The distribution
+metadata lists the Windows modules as an optional feature so Unix installers
+do not pull in platform-specific dependencies.
+
+The client reads 64 bytes from the system RNG for each new connection.
+On Windows, Win32::API loads bcrypt.dll from the Windows system directory.
+[BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)
+uses a null algorithm handle and BCRYPT_USE_SYSTEM_PREFERRED_RNG. Its
+success status is zero. Missing symbols and failed calls abort the handshake
+without falling back to another generator. The socket wrapper uses the
+Mozilla::CA PEM file only on Windows and only if neither a caller-supplied
+file nor SSL_CERT_FILE is set. Windows certificate store policy is outside
+this profile.
+
+The original Windows job skipped the loopback tests. Enabling them exposed
+a stall in the test fixture. Building the Go executable first, connecting
+directly through binary pipes and explicitly telling the server to quit
+allowed the same tests to complete on Windows, Linux and macOS.
+The [Windows integration check](https://github.com/skaji/perl-pure-tls/actions/runs/52279355215)
+on Strawberry Perl 5.42.0.1 x64 passed 469 offline checks, including
+certificate rejection, connection reuse, binary transfers, CONNECT, timeout,
+truncation and clean shutdown. The separate live step passed all 11 checks
+with SSL_CERT_FILE unset. GitHub returned 200 and Google returned 301
+followed by 200 at www.google.com. Neither IO::Socket::SSL nor Net::SSLeay
+was loaded by the opt-in client.
