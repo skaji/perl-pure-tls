@@ -33,7 +33,12 @@ sub start ($class) {
     close $go or die "go version failed";
     Test::More::plan(skip_all => 'Go 1.18 or later is required for the loopback fixture')
         if $version =~ /\bgo1\.(\d+)/ && $1 < 18;
-    my $pid = open2(my $reader, my $writer, $exe, 'run', $source, $ca);
+    # Run the server directly so the pipe handles belong to one child.
+    my $server = File::Spec->catfile($dir, $^O eq 'MSWin32' ? 'server.exe' : 'server');
+    system($exe, 'build', '-o', $server, $source) == 0 or die "Cannot build Go fixture";
+    my $pid = open2(my $reader, my $writer, $server, $ca);
+    binmode $reader, ':raw' or die "Cannot read fixture pipe as bytes: $!";
+    binmode $writer, ':raw' or die "Cannot write fixture pipe as bytes: $!";
     my $self = bless {
         dir => $dir, ca => $ca, pid => $pid, reader => $reader, writer => $writer,
     }, $class;
@@ -65,7 +70,10 @@ sub requests ($self) {
 
 sub DESTROY ($self) {
     local ($!, $?);
-    close $self->{writer}; # The server exits on EOF.
+    local $SIG{PIPE} = 'IGNORE';
+    # On Windows an inherited pipe handle can keep EOF from reaching the child.
+    print { $self->{writer} } "quit\n";
+    close $self->{writer};
     close $self->{reader};
     waitpid $self->{pid}, 0;
 }

@@ -1,6 +1,6 @@
 // Run with "go run develop/server.go <path-to-ca.pem>" on Go 1.18 or later.
 // The first output line maps test cases to loopback ports. Each input line
-// returns the number of HTTP requests received. Closing stdin stops every listener.
+// returns the request count, except "quit" which stops every listener.
 package main
 
 import (
@@ -262,6 +262,9 @@ func main() {
 	check(json.NewEncoder(os.Stdout).Encode(f.ports))
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
+		if scanner.Text() == "quit" {
+			return
+		}
 		fmt.Println(atomic.LoadUint64(&f.requests))
 	}
 	check(scanner.Err())
