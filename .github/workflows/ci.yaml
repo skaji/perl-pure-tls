@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: skaji/HTTP-Tiny
-          ref: 711cb591348ab458fc7eaba95d767787bfbb562a
+          ref: 0fec9bb33c16118c427fbcfa09380ae2cdf5ad0f
           path: http-tiny
           persist-credentials: false
       - name: Test TLS and the HTTP adapter with core modules
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: skaji/HTTP-Tiny
-          ref: 711cb591348ab458fc7eaba95d767787bfbb562a
+          ref: 0fec9bb33c16118c427fbcfa09380ae2cdf5ad0f
           path: http-tiny
           persist-credentials: false
       - uses: shogo82148/actions-setup-perl@v1

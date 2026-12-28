@@ -215,3 +215,84 @@ selected the distribution's own `perl/vendor/lib/Mozilla/CA/cacert.pem`
 and passed all 465 offline, 544 HTTP::Tiny and 11 live checks. These
 observations do not guarantee that old trust bundles will remain usable.
 Keep trust anchors current. The manual live option covers both versions.
+
+## 2026-12-28 — TLS 1.3 algorithm and interoperability coverage
+
+The client now covers the algorithms in
+[RFC 9846 §9.1](https://www.rfc-editor.org/rfc/rfc9846.html#section-9.1).
+The server picks the transcript hash with the cipher suite. The signature
+scheme and key exchange group are independent. Offering X25519 first
+keeps P-256 scalar multiplication off the usual path. A retry for P-256
+creates a new key pair. A cookie-only retry preserves the first share.
+
+Three agents implemented and tested the EC, certificate and AEAD changes.
+They cross-checked the other components against Go, OpenSSL and Node.js.
+The integration work covered the handshake, SHA-384 key schedule, record
+layer, blocklist, tests, documentation and packaging. These checks do not
+constitute an independent security audit.
+
+### Interoperability and test coverage
+
+* Go accepted all three record suites, both ECDSA leaf curves, an RSA-PSS
+  signed EC intermediate, RSA-PSS/SHA-512 CertificateVerify, a P-256-only
+  server and an empty response to an optional CertificateRequest. A
+  mismatched EC signing key stopped the HTTP request.
+* Local OpenSSL 4.1.1 `s_server -stateless` tests passed on both target
+  Perls with all three suites and both `-groups X25519` and `-groups P-256`.
+  Each server received two ClientHellos and exchanged application data and
+  KeyUpdates with the client. The server used `-max_send_frag 512`,
+  `-record_padding 64` and `-alpn http/1.1`.
+* Go and OpenSSL provided independent comparisons for P-256 ECDHE, ECDSA
+  verification, AES-GCM and ChaCha20-Poly1305. Node.js produced separate
+  record vectors across sequence rollover and key updates.
+* On macOS arm64, the median time to decrypt 16,385 bytes including the
+  inner content type, with five bytes of associated data, was about
+  19 ms for ChaCha20-Poly1305, 34 ms for AES-128-GCM and 38 ms for
+  AES-256-GCM on Perl 5.44.0. This small seven-record comparison with fresh
+  nonces motivated the offer order. Servers can still select either AES
+  suite. These timings are specific to the local machine and Perl build.
+
+| Environment | TLS checks | HTTP::Tiny checks | Live checks |
+| --- | ---: | ---: | ---: |
+| macOS, Perl 5.24.4 | 794 | 542 | 11 |
+| macOS, Perl 5.44.0 | 798 | 544 | 11 |
+| Ubuntu 26.10, Perl 5.42.3 | 797 | 544 | 11 |
+| Windows x64, Strawberry Perl 5.24.4.1 | 796 | 544 | 11 |
+| Windows x64, Strawberry Perl 5.42.0.1 | 800 | 544 | 11 |
+
+Both macOS runs used `EXTENDED_TESTING=1` for the X25519 iteration test.
+The 5.24.4 installation has no IO::Socket::SSL and skips the default
+backend comparison. Both Perls loaded the TLS client with site modules
+excluded. The macOS system Perl 5.34.1 passed 754 checks in `t/`.
+The distribution built from `git archive` passed 683 tests without the Go
+server. A separate QEMU armhf run on Linux verified the AEAD, EC, record,
+key schedule, certificate, distrust and retry tests with Perl 5.38.2.
+That build has 32-bit pointers and 64-bit integers.
+
+The [Windows integration run](https://github.com/skaji/perl-pure-tls/actions/runs/52286840527)
+used the Strawberry distributions' own CA bundles. The older default
+IO::Socket::SSL backend lacks TLS 1.3, so the four comparison tests were
+skipped there. Both versions negotiated ChaCha20-Poly1305 through the
+pure Perl backend on GitHub and Google. The [HTTP::Tiny documentation
+update](https://github.com/skaji/HTTP-Tiny/commit/0fec9bb33c16118c427fbcfa09380ae2cdf5ad0f)
+only changes POD. CI now pins that fork revision.
+
+GitHub, its API, Google and www.google.com used ECDSA P-256. www.cpan.org
+and go.dev used RSA-PSS/SHA-256. These observations came from individual
+verified requests on macOS. www.perl.org initially failed because the
+local Starfield G2 trust anchor had serial zero. Handling it as local trust
+input fixed the request on both Perls. A peer still cannot supply a
+certificate with serial zero or establish trust by sending its own root.
+
+### Emergency distrust
+
+The client checks the eight eMudhra intermediate keys covered by
+[Go's October response](https://go.dev/blog/emudhra-incident). Public
+certificates from the [issuer repository](https://repository.emsign.com/)
+were checked against the published certificate fingerprints. The SPKI
+digests also matched [Go's list](https://github.com/golang/go/blob/7f86f957633ee31a1c17a1eb8452ca7a3d9bc141/src/crypto/x509/verify.go#L1417-L1426).
+The tests contain only the public SPKIs. See the
+[maintenance procedure](README.md#maintaining-the-distrust-list).
+The list requires software updates. General revocation, platform trust
+policies and client credentials remain out of scope for this milestone.
+TLS 1.2 is excluded by design.

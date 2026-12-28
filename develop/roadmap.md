@@ -1,6 +1,6 @@
 # TLS 1.3 client milestones
 
-The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/711cb591348ab458fc7eaba95d767787bfbb562a)
+The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/0fec9bb33c16118c427fbcfa09380ae2cdf5ad0f)
 can use the client for verified HTTP/1.1 requests. The client implements
 the mandatory and recommended algorithms in
 [RFC 9846 §9.1](https://www.rfc-editor.org/rfc/rfc9846.html#section-9.1)
