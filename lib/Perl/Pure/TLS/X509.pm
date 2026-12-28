@@ -202,7 +202,7 @@ my sub extensions ($cert, $explicit) {
     }
 }
 
-my sub certificate ($bytes) {
+my sub certificate ($bytes, $anchor = 0) {
     die "Invalid certificate size\n"
         if !defined($bytes) || ref($bytes) || !length($bytes) || length($bytes) > 65536;
     die "Expected DER certificate bytes\n" unless utf8::downgrade($bytes, 1);
@@ -218,7 +218,10 @@ my sub certificate ($bytes) {
     my $version = $tbs->sequence(0xa0);
     die "Only X.509 v3 certificates are supported\n" unless $version->number == 2;
     $version->end;
-    die "Invalid certificate serial number\n" if $tbs->unsigned(20) eq "\0";
+    # Some locally trusted roots (e.g. Starfield G2) have serial zero.
+    # The trust anchor is an input to path validation (RFC 5280 6.1.1).
+    my $serial = $tbs->unsigned(20);
+    die "Invalid certificate serial number\n" if !$anchor && $serial eq "\0";
     die "Mismatched certificate signature algorithms\n" unless $algorithm eq $tbs->take(0x30);
     my $issuer = name($tbs);
     die "Empty issuer name\n" unless length $issuer;
@@ -228,7 +231,7 @@ my sub certificate ($bytes) {
     $validity->end;
     my $subject = name($tbs);
     my $cert = {
-        issuer => $issuer, subject => $subject,
+        issuer => $issuer, subject => $subject, anchor => $anchor,
         subject_key($tbs->take(0x30, 1)),
         from => $from, to => $to, signed => $signed,
         algorithm => $algorithm, signature => $signature,
@@ -263,9 +266,8 @@ my sub read_roots ($path) {
         my $bytes = decode_base64($base64);
         next unless encode_base64($bytes, '') eq $base64;
         # Bundles may contain unsupported algorithms and legacy CAs.
-        my $cert = eval { certificate($bytes) };
+        my $cert = eval { certificate($bytes, 1) };
         next unless $cert && $cert->{ca};
-        $cert->{anchor} = 1;
         push @{$roots{$cert->{subject}}}, $cert;
     }
     die "No supported trust anchors in CA bundle\n" unless keys %roots;

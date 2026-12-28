@@ -45,6 +45,12 @@ my sub rejects ($label, $error, %args) {
 
 my $leaf = verify();
 ok $leaf, 'authenticate a SHA-256 leaf through a SHA-384 intermediate';
+# Only the locally supplied trust anchor can have serial zero. Altering
+# its serial leaves the trusted subject, key and CA constraints intact.
+$der{zero} = $der{root} =~ s/\xa0\x03\x02\x01\x02\x02\x01\x01/\xa0\x03\x02\x01\x02\x02\x01\x00/r;
+ok verify(ca => bundle('legacy', 'zero')), 'allow a local trust anchor with serial zero';
+rejects 'reject serial zero in peer input', qr/Invalid certificate serial/,
+    chain => [@der{qw(leaf issuer zero)}];
 ok verify(chain => [@der{qw(leaf root issuer)}]), 'unordered intermediates and redundant root';
 ok verify(time => 1709164800), 'notBefore is inclusive';
 ok verify(time => 1835395200), 'notAfter is inclusive';
