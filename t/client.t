@@ -116,7 +116,7 @@ for my $case (
     [21, "\2\x28", qr/alert 40/],
 ) {
     my $c = before_finished();
-    rejected sub { $c->feed($class->new($v{s_hs})->seal(@$case[0,1])) }, $case->[2], 'bad handshake record';
+    rejected sub { $c->feed($class->new($v{s_hs})->seal($case->@[0,1])) }, $case->[2], 'bad handshake record';
     ok !$c->pending && !$c->connected, 'no application data';
 }
 my $c = before_finished();

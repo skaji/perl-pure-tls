@@ -50,7 +50,7 @@ for my $case (
     ['octets', '03020180', 'unaligned bit string'],
     ['end', '0500', 'trailing data'],
 ) {
-    my ($method, $hex, $reason) = @$case;
+    my ($method, $hex, $reason) = $case->@*;
     eval { der($hex)->$method() };
     like $@, qr/DER/, "reject $reason";
 }
@@ -63,7 +63,7 @@ for my $case (
     ['a00c300a8708c0000200ff00ff00', 'noncontiguous subnet mask'],
     ['a0053003820161a0053003820162', 'duplicate permitted set'],
 ) {
-    my ($hex, $reason) = @$case;
+    my ($hex, $reason) = $case->@*;
     ok !eval { Perl::Pure::TLS::PKIX::name_constraints(der($hex)); 1 }, "reject $reason";
 }
 

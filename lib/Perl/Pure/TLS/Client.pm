@@ -237,7 +237,7 @@ sub feed ($self, $chunk) {
         1;
     } or do {
         my $error = $@;
-        %$self = (state => 'failed', plaintext => '', outgoing => '');
+        $self->%* = (state => 'failed', plaintext => '', outgoing => '');
         die $error;
     };
 }

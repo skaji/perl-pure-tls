@@ -110,7 +110,7 @@ for my $case (
     ['pss-sha512', 0x1303, 'TLS_CHACHA20_POLY1305_SHA256'],
     ['optional-cert', 0x1302, 'TLS_AES_256_GCM_SHA384'],
 ) {
-    my ($name, $id, $expected) = @$case;
+    my ($name, $id, $expected) = $case->@*;
     no warnings 'redefine';
     local *Perl::Pure::TLS::Wire::offered_suites = sub () { return $id };
     my $socket = socket_for($name);

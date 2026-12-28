@@ -30,7 +30,7 @@ my sub reduce ($p) {
     for (my $i = 14; $i >= 8; --$i) {
         $p->[$i - $_] ^.= $p->[$i] for 8, 7, 5, 4;
     }
-    return [@$p[0 .. 7]];
+    return [$p->@[0 .. 7]];
 }
 
 my sub multiply ($x, $y) {
@@ -43,7 +43,7 @@ my sub multiply ($x, $y) {
 
 my sub square ($x) {
     my @p = ("\0" x length($x->[0])) x 15;
-    @p[0, 2, 4, 6, 8, 10, 12, 14] = @$x;
+    @p[0, 2, 4, 6, 8, 10, 12, 14] = $x->@*;
     return reduce(\@p);
 }
 
@@ -90,7 +90,7 @@ my sub rotate ($s, $n) { return substr($s, $n) . substr($s, 0, $n) }
 
 my sub shift_rows ($s, $n) {
     my $width = 4 * $n;
-    for my $plane (@$s) {
+    for my $plane ($s->@*) {
         my @row = unpack "(a$width)4", $plane;
         $row[$_] = rotate($row[$_], $_ * $n) for 1 .. 3;
         $plane = join '', @row;
@@ -100,7 +100,7 @@ my sub shift_rows ($s, $n) {
 my sub mix_columns ($s, $n) {
     # Each byte gets XORed with its column sum and twice the XOR of
     # itself and the byte below it (wrapping from row 3 to row 0).
-    my @diff = map { $_ ^. rotate($_, 4 * $n) } @$s;
+    my @diff = map { $_ ^. rotate($_, 4 * $n) } $s->@*;
     my @twice = @diff[7, 0 .. 6];
     $twice[$_] ^.= $diff[7] for 1, 3, 4;
     for my $i (0 .. 7) {

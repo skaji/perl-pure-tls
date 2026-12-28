@@ -30,7 +30,7 @@ my $encrypted256 = bytes(qw(
     23304b7a39f9f3ff067d8d8f9e24ecc7
 ));
 for my $case ([$aes_key, $encrypted], [$aes256_key, $encrypted256]) {
-    my ($key, $expected) = @$case;
+    my ($key, $expected) = $case->@*;
     my $bits = 8 * length($key);
     for my $count (1 .. 4) {
         my $actual = Perl::Pure::TLS::AESGCM::encrypt_blocks($key, substr($blocks, 0, 16 * $count));
@@ -69,11 +69,11 @@ for my $example (
     [64, 64, '64c0232904af398a5b67c10b53a5024d', 'c06d76f31930fef37acae23ed465ae62'],
     [20, 60, 'f07c2528eea2fca1211f905e1b6a881b', 'e097195f4532da895fb917a5a55c6aa0'],
 ) {
-    my ($a, $p, $tag128, $tag256) = @$example;
+    my ($a, $p, $tag128, $tag256) = $example->@*;
     my $aad = substr($encrypted, 0, $a);
     my $plain = substr($plaintext, 0, $p);
     for my $case ([$key, $ciphertext, $tag128], [$key x 2, $ciphertext256, $tag256]) {
-        my ($k, $ct, $tag) = @$case;
+        my ($k, $ct, $tag) = $case->@*;
         my $bits = 8 * length($k);
         my $sealed = substr($ct, 0, $p) . bytes($tag);
         my $result = Perl::Pure::TLS::AESGCM::seal($k, $iv, $aad, $plain);
@@ -99,7 +99,7 @@ for my $case (
     [0, 0, 'key'], [1, 0, 'nonce'], [2, 0, 'AAD'], [3, 0, 'ciphertext'],
     [3, 64, 'first tag byte'], [3, 79, 'last tag byte'],
 ) {
-    my ($field, $index, $name) = @$case;
+    my ($field, $index, $name) = $case->@*;
     my @args = ($key, $iv, $encrypted, $sealed);
     vec($args[$field], $index, 8) ^= 1;
     my $returned = eval { Perl::Pure::TLS::AESGCM::open(@args) };
@@ -123,7 +123,7 @@ for my $args (
     [$key, $iv, "\0" x 65536, ''],
     [$key, $iv, '', "\0" x 16625],
 ) {
-    eval { Perl::Pure::TLS::AESGCM::seal(@$args) };
+    eval { Perl::Pure::TLS::AESGCM::seal($args->@*) };
     like $@, qr/AES-/, 'reject invalid input';
 }
 

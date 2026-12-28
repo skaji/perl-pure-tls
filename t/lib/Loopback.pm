@@ -61,7 +61,7 @@ sub url ($self, $case = 'valid') {
 
 sub requests ($self) {
     local $SIG{PIPE} = 'IGNORE';
-    my ($reader, $writer) = @{$self}{qw(reader writer)};
+    my ($reader, $writer) = $self->@{qw(reader writer)};
     print {$writer} "count\n" or die "Cannot query Go fixture: $!";
     my $line = <$reader> // die "Go fixture stopped";
     die "Invalid request count from Go fixture" unless $line =~ /\A[0-9]+\r?\n\z/;

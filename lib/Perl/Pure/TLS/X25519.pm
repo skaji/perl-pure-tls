@@ -42,7 +42,7 @@ my sub subtract ($x, $y) {
 
 my sub carry ($x) {
     my $carry = 0;
-    for my $limb (@$x) {
+    for my $limb ($x->@*) {
         $limb += $carry;
         $carry = int($limb / BASE);
         $limb -= $carry * BASE;
@@ -82,7 +82,7 @@ my sub invert ($x) {
 my sub encode_u ($u) {
     # Adding 19 overflows 255 bits exactly when u >= p. In that case
     # the low 255 bits are u - p.
-    my $reduced = [@$u];
+    my $reduced = [$u->@*];
     $reduced->[0] += 19;
     my $overflow = carry($reduced);
     cswap($overflow, $u, $reduced);
@@ -112,7 +112,7 @@ sub shared_secret ($private, $peer) {
 
     my $x1 = decode_u($peer);
     my ($x2, $z2) = (small(1), small(0));
-    my ($x3, $z3) = ([@$x1], small(1));
+    my ($x3, $z3) = ([$x1->@*], small(1));
     my $a24 = small(121665);
     my $swap = 0;
     for (my $i = 254; $i >= 0; --$i) {

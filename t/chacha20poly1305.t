@@ -36,7 +36,7 @@ for my $case (
     [10, $r, low(0), $wide . low(1), bytes('14000000000000005500000000000000')],
     [11, $r, low(0), $wide, low(0x13)],
 ) {
-    my ($id, $r, $s, $message, $expected) = @$case;
+    my ($id, $r, $s, $message, $expected) = $case->@*;
     my $actual = Perl::Pure::TLS::ChaCha20Poly1305::_poly1305($r . $s, $message);
     is unpack('H*', $actual), unpack('H*', $expected), "Poly1305 A.3 vector $id";
 }
@@ -96,7 +96,7 @@ for my $case (
     [    5, 16385, '1d7b54e9d656855ab7cf1f3d8dfc63f9d9a5b3fee2fd92b452b4028414babc05'],
     [65535, 16624, 'f64b54a63fc52e9e8bf6ccfd187343835aaa378e3f87cfcf8bac11a7ecb46edf'],
 ) {
-    my ($a, $n, $expected) = @$case;
+    my ($a, $n, $expected) = $case->@*;
     my @params = (pack('C*', 0 .. 31), pack('V3', 0, $a, $n), "\xa5" x $a);
     my $input = pack 'C*', map { $_ & 255 } 0 .. $n - 1;
     my $output = Perl::Pure::TLS::ChaCha20Poly1305::seal(@params, $input);
@@ -109,7 +109,7 @@ for my $case (
     [0, 0, 'key'], [1, 0, 'nonce'], [2, 0, 'AAD'], [3, 0, 'ciphertext'],
     [3, 114, 'first tag byte'], [3, 129, 'last tag byte'],
 ) {
-    my ($field, $index, $name) = @$case;
+    my ($field, $index, $name) = $case->@*;
     my @args = ($key, $nonce, $aad, $sealed);
     vec($args[$field], $index, 8) ^= 1;
     my $returned = eval { Perl::Pure::TLS::ChaCha20Poly1305::open(@args) };
@@ -132,7 +132,7 @@ for my $args (
     [$key, $nonce, "\0" x 65536, ''],
     [$key, $nonce, '', "\0" x 16625],
 ) {
-    eval { Perl::Pure::TLS::ChaCha20Poly1305::seal(@$args) };
+    eval { Perl::Pure::TLS::ChaCha20Poly1305::seal($args->@*) };
     like $@, qr/ChaCha20-Poly1305/, 'reject invalid input';
 }
 

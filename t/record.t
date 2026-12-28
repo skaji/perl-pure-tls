@@ -58,7 +58,7 @@ for my $case (
         1703030018626a48975dc0a28637f4efcfac077fb92b4b0706bfb8e6e9
     )],
 ) {
-    my ($id, $size, @records) = @$case;
+    my ($id, $size, @records) = $case->@*;
     my $suite = cipher_suite($id);
     my $secret = pack 'C*', 0 .. $size - 1;
     my ($in, $out) = map { $class->new($secret, $suite) } 1 .. 2;

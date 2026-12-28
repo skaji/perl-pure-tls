@@ -67,7 +67,7 @@ my sub digest_identifier ($reader) {
 my sub pss_parameters ($params) {
     # The defaults (SHA-1, MGF1-SHA1 and a 20-byte salt) are outside
     # our profile. The default trailerField of 1 must be absent in DER.
-    my ($hash, $size) = @{digest_identifier($params->sequence(0xa0))};
+    my ($hash, $size) = digest_identifier($params->sequence(0xa0))->@*;
     my $explicit = $params->sequence(0xa1);
     my $mgf = $explicit->sequence;
     $explicit->end;
@@ -103,7 +103,7 @@ my sub certificate_algorithm ($bytes) {
     } else {
         $algorithm->end;
     }
-    return @$profile;
+    return $profile->@*;
 }
 
 my sub date ($validity) {
@@ -240,7 +240,7 @@ my sub certificate ($bytes, $anchor = 0) {
     # This profile does not support issuerUniqueID or subjectUniqueID.
     extensions($cert, $tbs->sequence(0xa3)) if $tbs->more;
     $tbs->end;
-    die "Empty certificate subject\n" unless length($subject) || @{$cert->{names}};
+    die "Empty certificate subject\n" unless length($subject) || $cert->{names}->@*;
     die "CA-only extension on end-entity certificate\n"
         if !$cert->{ca} && ($cert->{constraints} || (($cert->{usage} // 0) & 4));
     return $cert;
@@ -268,7 +268,7 @@ my sub read_roots ($path) {
         # Bundles may contain unsupported algorithms and legacy CAs.
         my $cert = eval { certificate($bytes, 1) };
         next unless $cert && $cert->{ca};
-        push @{$roots{$cert->{subject}}}, $cert;
+        push $roots{$cert->{subject}}->@*, $cert;
     }
     die "No supported trust anchors in CA bundle\n" unless keys %roots;
     return \%roots;
@@ -285,7 +285,7 @@ my sub check_issuer ($issuer, $below, $state) {
     die "Issuer key usage does not allow certificate signing\n"
         if defined($issuer->{usage}) && !($issuer->{usage} & 4);
     my $intermediates = 0;
-    for my $child (@$below) {
+    for my $child ($below->@*) {
         next if $child->{ca} && $child->{subject} eq $child->{issuer};
         ++$intermediates if $child->{ca};
         Perl::Pure::TLS::PKIX::check_constraints(
@@ -315,14 +315,14 @@ sub _build_path ($path, $state) {
     my $child = $path->[-1];
     my ($method, $hash) = certificate_algorithm($child->{algorithm});
     my $error = "Untrusted certificate or missing intermediate\n";
-    for my $issuer (@{$state->{issuers}{$child->{issuer}} // []}) {
-        next if grep { $_ == $issuer } @$path;
+    for my $issuer (($state->{issuers}{$child->{issuer}} // [])->@*) {
+        next if grep { $_ == $issuer } $path->@*;
         die "Too many certificate path attempts\n" if --$state->{attempts} < 0;
         my $valid = eval {
             check_issuer($issuer, $path, $state);
             verify_issuer_signature($issuer, $method, $hash, $child->{signed}, $child->{signature})
                 or die "Invalid certificate signature\n";
-            _build_path([@$path, $issuer], $state) unless $issuer->{anchor};
+            _build_path([$path->@*, $issuer], $state) unless $issuer->{anchor};
             1;
         };
         return if $valid;
@@ -333,17 +333,17 @@ sub _build_path ($path, $state) {
 
 sub verify_chain ($chain, $hostname, $ca_file, $epoch) {
     die "Expected 1 to 10 peer certificates\n"
-        unless ref($chain) eq 'ARRAY' && @$chain && @$chain <= 10;
+        unless ref($chain) eq 'ARRAY' && $chain->@* && $chain->@* <= 10;
     die "Invalid verification time\n"
         unless defined($epoch) && $epoch =~ /\A[0-9]+(?:\.[0-9]+)?\z/;
-    my ($leaf, @others) = map { certificate($_) } @$chain;
+    my ($leaf, @others) = map { certificate($_) } $chain->@*;
     check_time($leaf, $epoch);
     die "Server certificate cannot be a CA\n" if $leaf->{ca};
     die "Server key usage does not allow digital signatures\n"
         if defined($leaf->{usage}) && !($leaf->{usage} & 128);
     Perl::Pure::TLS::PKIX::check_identity($leaf->{names}, $hostname);
     my $issuers = read_roots($ca_file);
-    push @{$issuers->{$_->{subject}}}, $_ for @others;
+    push $issuers->{$_->{subject}}->@*, $_ for @others;
     _build_path([$leaf], {
         now => $epoch, issuers => $issuers, comparisons => 100000, attempts => 32,
     });
@@ -363,7 +363,7 @@ my %tls_signatures = (
 
 sub verify_signature ($leaf, $message, $signature, $scheme = 0x0804) {
     my $profile = $tls_signatures{$scheme} // die "Unsupported CertificateVerify scheme\n";
-    my ($key_type, $hash) = @$profile;
+    my ($key_type, $hash) = $profile->@*;
     die "CertificateVerify key type mismatch\n" unless $leaf->{key_type} eq $key_type;
     return Perl::Pure::TLS::RSA::verify_pss($leaf->{key}, $hash, $message, $signature)
         if $key_type eq 'rsa';

@@ -127,7 +127,7 @@ for my $case (
     ['invalid key', {}, 'sha256', 'sample', $signature],
     ['changed signature', $p256, 'sha256', 'sample', substr($signature, 0, -1) . "\xa9"],
 ) {
-    my ($name, @args) = @$case;
+    my ($name, @args) = $case->@*;
     ok !eval { $verify->(@args); 1 }, "reject $name";
 }
 
@@ -144,7 +144,7 @@ for my $case (
     [substr($signature, 0, -1), 'truncated signature'],
     [$signature . "\0", 'oversized signature'],
 ) {
-    my ($invalid, $name) = @$case;
+    my ($invalid, $name) = $case->@*;
     eval { $verify->($p256, 'sha256', 'sample', $invalid) };
     like $@, qr/DER|out of range|Oversized/, "reject $name during decoding";
 }

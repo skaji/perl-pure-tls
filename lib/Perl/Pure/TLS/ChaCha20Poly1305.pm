@@ -11,7 +11,7 @@ use experimental qw(bitwise);
 use constant WORD => 4294967296;
 
 my sub quarter_round ($state, $i, $j, $k, $l) {
-    my ($a, $b, $c, $d) = @$state[$i, $j, $k, $l];
+    my ($a, $b, $c, $d) = $state->@[$i, $j, $k, $l];
     $a = ($a + $b) % WORD;
     $d ^= $a;
     $d = (($d & 0xffff) << 16) | ($d >> 16);
@@ -24,12 +24,12 @@ my sub quarter_round ($state, $i, $j, $k, $l) {
     $c = ($c + $d) % WORD;
     $b ^= $c;
     $b = (($b & 0x1ffffff) << 7) | ($b >> 25);
-    @$state[$i, $j, $k, $l] = ($a, $b, $c, $d);
+    $state->@[$i, $j, $k, $l] = ($a, $b, $c, $d);
 }
 
 my sub block ($initial, $counter) {
     $initial->[12] = $counter;
-    my @x = @$initial;
+    my @x = $initial->@*;
     for (1 .. 10) {
         quarter_round(\@x, 0, 4,  8, 12);
         quarter_round(\@x, 1, 5,  9, 13);
@@ -66,7 +66,7 @@ my sub limbs ($bytes) {
 
 my sub carry ($limbs) {
     my $carry = 0;
-    for my $v (@$limbs) {
+    for my $v ($limbs->@*) {
         $v += $carry;
         $carry = int($v / BASE);
         $v -= $carry * BASE;

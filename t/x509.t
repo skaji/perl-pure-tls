@@ -14,7 +14,7 @@ use Perl::Pure::TLS::X509;
 # validation case has a matching signature unless the test says otherwise.
 open my $file, '<:raw', 't/x509/fixtures.json' or die $!;
 my $fixtures = decode_json(do { local $/; <$file> });
-my %der = map { $_ => decode_base64($fixtures->{$_}) } keys %$fixtures;
+my %der = map { $_ => decode_base64($fixtures->{$_}) } keys $fixtures->%*;
 my $dir = tempdir(CLEANUP => 1);
 my $host = 'api.example.test';
 my $now = 1767225600;  # 2026-01-01 UTC
@@ -85,7 +85,7 @@ for my $case (
     ['expired-issuer', qr/expired/],
     ['wildcard-exclusion', qr/name constraints/],
 ) {
-    my ($name, $error) = @$case;
+    my ($name, $error) = $case->@*;
     rejects $name, $error, chain => [$der{leaf}, $der{$name}];
 }
 for my $case (
@@ -95,7 +95,7 @@ for my $case (
     map { [$_, qr/name constraints/] }
         qw(bad.example.test other.test example.test 192.0.2.128 192.0.3.1 2001:db9::1),
 ) {
-    my ($name, $error) = @$case;
+    my ($name, $error) = $case->@*;
     rejects "reject leaf with $name", $error, chain => [$der{$name}, $der{issuer}];
 }
 my $bad = $der{leaf};
@@ -140,7 +140,7 @@ for my $case (
     ['missing salt', 'a203020120', 'a303020101', qr/DER tag/],
     ['unsupported digest', '02010500a11c', '02040500a11c', qr/PSS digest/],
 ) {
-    my ($name, $from, $to, $error) = @$case;
+    my ($name, $from, $to, $error) = $case->@*;
     my $bytes = $der{pss256};
     ($from, $to) = map { pack 'H*', $_ } ($from, $to);
     die "Unexpected PSS fixture" unless ($bytes =~ s/\Q$from\E/$to/g) == 2;
@@ -201,7 +201,7 @@ for my $case (
     ['all-zero signature', $message, "\0" x 256],
     ['wide character in signature', $message, "\x{100}" x 256],
 ) {
-    my ($name, $text, $signature) = @$case;
+    my ($name, $text, $signature) = $case->@*;
     eval { Perl::Pure::TLS::X509::verify_signature($leaf, $text, $signature) };
     like $@, qr/RSA/, "reject RSA-PSS $name";
 }
@@ -212,7 +212,7 @@ for my $case (
     [$leaf, 0x0805, 'salt48'],
     [$leaf, 0x0806, 'salt64'],
 ) {
-    my ($cert, $scheme, $id) = @$case;
+    my ($cert, $scheme, $id) = $case->@*;
     ok Perl::Pure::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme),
         "authenticate CertificateVerify $id";
     eval { Perl::Pure::TLS::X509::verify_signature($cert, 'wrong', $der{$id}, $scheme) };
@@ -225,7 +225,7 @@ for my $case (
     [$leaf, 0x0805, 'salt47'], [$leaf, 0x0805, 'salt49'],
     [$leaf, 0x0806, 'salt63'], [$leaf, 0x0806, 'salt65'],
 ) {
-    my ($cert, $scheme, $id) = @$case;
+    my ($cert, $scheme, $id) = $case->@*;
     eval { Perl::Pure::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme) };
     like $@, qr/CertificateVerify|RSA-PSS/, sprintf("reject %s for scheme 0x%04x", $id, $scheme);
 }

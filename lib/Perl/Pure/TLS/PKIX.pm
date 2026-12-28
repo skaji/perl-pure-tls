@@ -63,7 +63,7 @@ sub subject_alt_names ($list, $critical) {
 # RFC 9525. A Common Name is never an alternative to a subjectAltName.
 sub check_identity ($names, $host) {
     my ($kind, $wanted) = identity($host);
-    for my $name (@$names) {
+    for my $name ($names->@*) {
         next unless $name->[0] eq $kind;
         return if $name->[1] eq $wanted;
         if ($kind eq 'dns' && $name->[1] =~ /\A\*\./) {
@@ -105,7 +105,7 @@ sub name_constraints ($reader) {
         while ($list->more) {
             die "Too many name constraints\n" if ++$count > 1024;
             my ($kind, $rule) = subtree($list->sequence);
-            push @{$rules{$kind}{$set}}, $rule;
+            push $rules{$kind}{$set}->@*, $rule;
         }
     }
     $reader->end;
@@ -114,10 +114,10 @@ sub name_constraints ($reader) {
 
 my sub matches ($kind, $name, $rule, $excluded) {
     if ($kind eq 'ip') {
-        my ($net, $mask) = @$rule;
+        my ($net, $mask) = $rule->@*;
         return length($name) == length($net) && ($name &. $mask) eq $net;
     }
-    my ($suffix, $subdomains_only) = @$rule;
+    my ($suffix, $subdomains_only) = $rule->@*;
     return 1 if !$subdomains_only && $name eq $suffix;
     return 1 if length($name) > length($suffix)
         && substr($name, -1 - length($suffix)) eq ".$suffix";
@@ -129,15 +129,15 @@ my sub matches ($kind, $name, $rule, $excluded) {
 # Apply this issuer's constraints to every relevant SAN below it, even if
 # the caller selected a different SAN from the same certificate.
 sub check_constraints ($rules, $names, $budget) {
-    for my $entry (@$names) {
-        my ($kind, $name) = @$entry;
+    for my $entry ($names->@*) {
+        my ($kind, $name) = $entry->@*;
         my $sets = $rules->{$kind} or next;
         for my $set (qw(excluded permitted)) {
             my $list = $sets->{$set} or next;
             my $excluded = $set eq 'excluded';
             my $match = 0;
-            for my $rule (@$list) {
-                die "Too many name constraint checks\n" if --$$budget < 0;
+            for my $rule ($list->@*) {
+                die "Too many name constraint checks\n" if --$budget->$* < 0;
                 next unless matches($kind, $name, $rule, $excluded);
                 $match = 1;
                 last;

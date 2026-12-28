@@ -43,7 +43,7 @@ my @verified;
     my $res = $http->get('https://google.com/');
     diag "Following Google redirect: $res->{status} $res->{url}";
     is $res->{status}, 200, 'follow Google redirect' or diag substr($res->{content}, 0, 300);
-    for my $hop (@{$res->{redirects} || []}, $res) {
+    for my $hop (($res->{redirects} || [])->@*, $res) {
         my ($host) = $hop->{url} =~ m{\Ahttps://([^/:]+)};
         ok defined($host) && grep({ $_->[0] eq $host } @verified),
             "authenticated host for $hop->{url}";

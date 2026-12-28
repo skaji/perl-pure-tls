@@ -127,6 +127,10 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 ```
 
+Use postfix dereferencing in modules, tests and examples. Perl 5.24 supports
+`$items->@*`, `$fields->%*`, `$items->$#*` and `$buffer->$*` under
+`use v5.24`. Use `$items->@[0, 1]` and `$fields->@{qw(name value)}` for slices.
+
 Keep code comments and documentation in English. Run `perl -Ilib -c` on changed
 Perl files and `prove -lr t` (or `prove -lr t xt` when present). Keep ordinary
 tests offline. Check Perl 5.24 and a recent Perl, including integer width and

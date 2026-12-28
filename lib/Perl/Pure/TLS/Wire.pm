@@ -12,8 +12,8 @@ our @EXPORT_OK = qw(message client_hello server_hello
 # Consume a bounded field, then parse its contents separately so a bad
 # inner length can never reach into the next field.
 my sub take ($buf, $length) {
-    die "Truncated TLS field" if length($$buf) < $length;
-    return substr($$buf, 0, $length, '');
+    die "Truncated TLS field" if length($buf->$*) < $length;
+    return substr($buf->$*, 0, $length, '');
 }
 
 my sub uint ($buf, $width) {

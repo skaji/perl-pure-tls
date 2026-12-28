@@ -130,7 +130,7 @@ for my $case (
     [$version . $change . pack('nn', 16, 0), 'unsolicited extension'],
     [pack('n3', 43, 2, 0x0303) . $change, 'downgrade'],
 ) {
-    my ($extensions, $name) = @$case;
+    my ($extensions, $name) = $case->@*;
     ok !eval { server_hello(substr(hello($extensions), 4)); 1 }, "reject $name";
 }
 for my $case (

@@ -44,9 +44,9 @@ my %curve = (
     )),
 );
 
-my sub add ($x, $y) { return [map { $x->[$_] + $y->[$_] } 0 .. $#$x] }
-my sub subtract ($x, $y) { return [map { $x->[$_] - $y->[$_] } 0 .. $#$x] }
-my sub triple ($x) { return [map { 3 * $_ } @$x] }
+my sub add ($x, $y) { return [map { $x->[$_] + $y->[$_] } 0 .. $x->$#*] }
+my sub subtract ($x, $y) { return [map { $x->[$_] - $y->[$_] } 0 .. $x->$#*] }
+my sub triple ($x) { return [map { 3 * $_ } $x->@*] }
 
 # Fold a coefficient of 2^256 or 2^384, shifted by i limbs, using
 # 2^256 = 1 - 2^96 - 2^192 + 2^224 (mod p256) and
@@ -66,7 +66,7 @@ my sub fold ($x, $n, $i, $v) {
 
 my sub carry ($x) {
     my $c = 0;
-    for my $v (@$x) {
+    for my $v ($x->@*) {
         $v += $c;
         $c = floor($v / 65536);
         $v -= $c * 65536;
@@ -79,7 +79,7 @@ my sub normalize ($x) {
     # most a single carry or borrow. Propagate that one unconditionally.
     for (1 .. 2) {
         my $c = carry($x);
-        fold($x, scalar(@$x), 0, $c);
+        fold($x, scalar($x->@*), 0, $c);
     }
     carry($x);
     return $x;
@@ -91,7 +91,7 @@ my sub mul ($x, $y) {
     # each coefficient contains at most 395 products, fitting in 48 bits.
     # To bound the count, start with 1, 2, ..., n, ..., 2, 1 products
     # and apply each fold below with all positive signs.
-    my $n = @$x;
+    my $n = $x->@*;
     my @z = (0) x (2 * $n - 1);
     for my $i (0 .. $n - 1) {
         my $v = $x->[$i];
@@ -105,25 +105,25 @@ my sub mul ($x, $y) {
 }
 
 my sub select_limbs ($x, $y, $bit) {
-    return [map { $x->[$_] + $bit * ($y->[$_] - $x->[$_]) } 0 .. $#$x];
+    return [map { $x->[$_] + $bit * ($y->[$_] - $x->[$_]) } 0 .. $x->$#*];
 }
 
 my sub encode ($x) {
     # Subtract p if the normalized value is >= p.
-    my $a = normalize([@$x]);
-    my $b = [@$a];
-    fold($b, scalar(@$b), 0, 1);
+    my $a = normalize([$x->@*]);
+    my $b = [$a->@*];
+    fold($b, scalar($b->@*), 0, 1);
     my $overflow = carry($b);
     my $reduced = select_limbs($a, $b, $overflow);
-    return pack 'n*', reverse @$reduced;
+    return pack 'n*', reverse $reduced->@*;
 }
 
 # Complete addition for a = -3 (Renes, Costello and Batina, Appendix A.2,
 # https://eprint.iacr.org/2015/1060). This also handles doubling,
 # opposite points and the point at infinity.
 my sub point_add ($c, $p, $q) {
-    my ($x, $y, $z) = @$p;
-    my ($u, $v, $w) = @$q;
+    my ($x, $y, $z) = $p->@*;
+    my ($u, $v, $w) = $q->@*;
     my $xx = mul($x, $u);
     my $yy = mul($y, $v);
     my $zz = mul($z, $w);
@@ -144,7 +144,7 @@ my sub point_add ($c, $p, $q) {
 }
 
 my sub affine ($c, $point) {
-    my ($x, $y, $z) = @$point;
+    my ($x, $y, $z) = $point->@*;
     die "Invalid EC point at infinity\n" unless unpack('%32C*', encode($z));
     # Invert using the fixed public exponent p - 2. Both primes end in ff.
     my $exponent = substr($c->{p}, 0, -1) . "\xfd";
@@ -177,7 +177,7 @@ sub public_key ($curve, $encoded) {
     my ($x, $y) = (limbs($u), limbs($v));
     my $rhs = add(subtract(mul(mul($x, $x), $x), triple($x)), $c->{b});
     die "EC public key is not on the curve\n" unless encode(mul($y, $y)) eq encode($rhs);
-    return bless { curve => $curve, point => [$x, $y, [@{$c->{one}}]] }, __PACKAGE__;
+    return bless { curve => $curve, point => [$x, $y, [$c->{one}->@*]] }, __PACKAGE__;
 }
 
 # P-256 ECDHE. Always evaluate both candidates for every scalar bit.
