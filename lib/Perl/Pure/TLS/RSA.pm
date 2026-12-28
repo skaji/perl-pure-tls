@@ -32,11 +32,145 @@ sub public_key ($bytes) {
     return { n => $n, e => $e, bits => $bits };
 }
 
+# Public signature verification with exponent 65537 on 64-bit Perl.
+# Use Montgomery products with R = 2^(27*k). At the 4096-bit limit
+# k is at most 152. Each column has at most 2*k products of two
+# 27-bit limbs plus carry, which fits in a signed 64-bit integer.
+use constant MASK => (1 << 27) - 1;
+
+my sub limbs ($bytes, $k) {
+    # A leading partial byte can straddle a limb boundary. Keep exactly k limbs.
+    my $bits = unpack 'b*', scalar reverse $bytes;
+    $bits = substr($bits . ('0' x 27), 0, 27 * $k);
+    return [map { unpack 'V', pack 'b32', $_ } unpack '(a27)*', $bits];
+}
+
+my sub montgomery ($x, $y, $n, $neg) {
+    use integer;
+    my @n = $n->@*;
+    my $k = @n;
+    my @x = $x->@*;
+    my @z = (0) x (2 * $k);
+    if ($x == $y) {
+        for my $i (0 .. $k - 1) {
+            my $a = $x[$i];
+            $z[2 * $i] += $a * $a;
+            $a *= 2;
+            $z[$i + $_] += $a * $x[$_] for $i + 1 .. $k - 1;
+        }
+    } else {
+        for my $i (0 .. $k - 1) {
+            my $a = $x[$i];
+            my $j = $i;
+            $z[$j++] += $a * $_ for $y->@*;
+        }
+    }
+    # Cancel each low limb by adding a multiple of n. The low half
+    # then vanishes, leaving x*y/R mod n in the upper half.
+    for my $i (0 .. $k - 1) {
+        my $q = (($z[$i] & MASK) * $neg) & MASK;
+        my $j = $i;
+        $z[$j++] += $q * $_ for @n;
+        $z[$i + 1] += $z[$i] >> 27;
+    }
+    my @r;
+    my $carry = 0;
+    for my $i ($k .. 2 * $k - 1) {
+        $carry += $z[$i];
+        push @r, $carry & MASK;
+        $carry >>= 27;
+    }
+    # Since x and y are below n, the result is below 2*n.
+    if (!$carry) {
+        for (my $i = $k - 1; $i >= 0; --$i) {
+            return \@r if $r[$i] < $n[$i];
+            last if $r[$i] > $n[$i];
+        }
+    }
+    my $borrow = 0;
+    for my $i (0 .. $k - 1) {
+        my $v = $r[$i] - $n[$i] - $borrow;
+        $r[$i] = $v & MASK;
+        $borrow = $v < 0;
+    }
+    return \@r;
+}
+
+# Compute s*R mod n using normalized multiword division (Knuth, TAOCP 4.3.1).
+my sub scale ($s, $modulus) {
+    use integer;
+    my @n = $modulus->@*;
+    my $k = @n;
+    my @z = ((0) x $k, $s->@*, 0);
+    die "Invalid RSA modulus\n" unless $n[-1];
+    my $shift = 0;
+    ++$shift while ($n[-1] << $shift) < (1 << 26);
+    for my $words (\@n, \@z) {
+        my $carry = 0;
+        for ($words->@*) {
+            my $v = ($_ << $shift) + $carry;
+            $_ = $v & MASK;
+            $carry = $v >> 27;
+        }
+    }
+    for (my $i = $k - 1; $i >= 0; --$i) {
+        my $hi = $i + $k;
+        my $q = (($z[$hi] << 27) + $z[$hi - 1]) / $n[-1];
+        my $borrow = 0;
+        my $j = $i;
+        for (@n) {
+            # Subtract using nonnegative intermediates for the right shift.
+            my $v = $q * $_ + $borrow + MASK - $z[$j];
+            $z[$j++] = MASK - ($v & MASK);
+            $borrow = $v >> 27;
+        }
+        $z[$hi] -= $borrow;
+        # The two leading limbs give an upper estimate. Add n back
+        # if the estimated quotient exceeded the true quotient.
+        while ($z[$hi] < 0) {
+            my $carry = 0;
+            $j = $i;
+            for (@n) {
+                my $v = $z[$j] + $_ + $carry;
+                $z[$j++] = $v & MASK;
+                $carry = $v >> 27;
+            }
+            $z[$hi] += $carry;
+        }
+    }
+    # Undo the normalization on the remainder.
+    return [map {
+        (($z[$_] >> $shift) | ($z[$_ + 1] << (27 - $shift))) & MASK
+    } 0 .. $k - 1];
+}
+
+my sub recover_65537 ($key, $signature, $length) {
+    use integer;
+    my $k = ($key->{bits} + 26) / 27;
+    my $n = limbs($key->{n}, $k);
+    my $s = limbs($signature, $k);
+    # Newton iteration doubles the number of correct inverse bits.
+    my $u = 1;
+    $u = ($u * (2 - (($u * $n->[0]) & MASK))) & MASK for 1 .. 5;
+    my $neg = (-$u) & MASK;
+
+    # After 16 squarings in Montgomery form the value is s^65536 * R
+    # modulo n. Multiply by the original s to remove R and finish RSAVP1.
+    my $x = scale($s, $n);
+    $x = montgomery($x, $x, $n, $neg) for 1 .. 16;
+    $x = montgomery($x, $s, $n, $neg);
+    my $bits = join '', map { unpack 'b27', pack 'V', $_ } $x->@*;
+    my $bytes = pack 'b*', $bits;
+    die "Oversized RSA encoded message\n" if substr($bytes, $length) =~ /[^\0]/;
+    return scalar reverse substr($bytes, 0, $length);
+}
+
 # RSAVP1 and I2OSP (RFC 8017). PSS may require one fewer byte than n.
 my sub recover ($key, $signature, $length) {
     die "Invalid RSA signature length or value\n"
         unless defined($signature) && !ref($signature) && utf8::downgrade($signature, 1)
             && length($signature) == length($key->{n}) && $signature lt $key->{n};
+    return recover_65537($key, $signature, $length) if ~0 > 0xffffffff && $key->{e} == 65537;
     # Public-key operations require exact integers even if the application
     # has set process-wide rounding options.
     local ($Math::BigInt::accuracy, $Math::BigInt::precision);

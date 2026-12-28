@@ -193,6 +193,14 @@ func main() {
 			data["salt"+strconv.Itoa(salt)] = must(rsa.SignPSS(rand.Reader, leafKey, digest.hash, digest.bytes, opts))
 		}
 	}
+	// PSS can use one byte less than the signature. Exercise both sides
+	// of a 27-bit limb boundary and the largest supported public key.
+	for _, bits := range []int{2049, 2052, 2053, 4096} {
+		key := must(rsa.GenerateKey(rand.Reader, bits))
+		opts := &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}
+		data["rsa-key-"+strconv.Itoa(bits)] = x509.MarshalPKCS1PublicKey(&key.PublicKey)
+		data["rsa-sig-"+strconv.Itoa(bits)] = must(rsa.SignPSS(rand.Reader, key, crypto.SHA256, h256[:], opts))
+	}
 	buf := must(json.MarshalIndent(data, "", "  "))
 	if err := os.WriteFile("t/x509/fixtures.json", append(buf, '\n'), 0o644); err != nil {
 		log.Fatal(err)

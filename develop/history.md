@@ -884,3 +884,29 @@ bytes and from 20.10 to 7.35 ms at 16,385 bytes. The first opens took
 1.02 and 2.16 ms. Node differential tests passed for all lengths and
 1,024 mixed-key inputs. All 4,096 mutations failed, and all 173 i686
 AES and record assertions passed.
+
+## 2026-12-29 — Fresh connection cost
+
+A verified AES request to the RSA loopback fixture initially spent about
+112 ms on X25519 and 78 ms checking three public RSA signatures on an M2.
+That alone exceeded the download budget for some fresh connections.
+
+The [RFC 7748 ladder](https://www.rfc-editor.org/rfc/rfc7748.html#section-5)
+now uses ref10's [alternating limb widths](https://github.com/jedisct1/libsodium/blob/1.0.20-RELEASE/src/libsodium/include/sodium/private/ed25519_ref10_fe_25_5.h)
+on 64-bit Perl, retaining 15 smaller limbs on 32-bit Perl. Both paths
+use the [fixed inversion chain](https://github.com/jedisct1/libsodium/blob/1.0.20-RELEASE/src/libsodium/crypto_core/ed25519/ref10/ed25519_ref10.c#L54-L106).
+The ladder still uses masked swaps and a fixed iteration count. This
+does not establish constant-time execution in Perl.
+
+For public RSA verification with exponent 65537 on 64-bit Perl, use
+27-bit limbs and Montgomery products. The signature range check still
+precedes arithmetic, and the full encoded message is verified as before.
+Other exponents and 32-bit Perls use the existing Math::BigInt path.
+
+With both changes, a fresh short GET took 47.7 ms (median of five).
+The HTTP::Tiny suite passed 971 assertions on 5.24.4 and 975 on 5.44.0.
+Checks included the 1,000-iteration RFC 7748 test, independent Node.js
+key agreements, Go RSA-PSS signatures at 2049, 2052, 2053 and 4096 bits,
+and rejection of altered messages. Both narrow paths ran under QEMU.
+The Go fixture generator passed formatting, build, test and lint checks
+in a temporary module.

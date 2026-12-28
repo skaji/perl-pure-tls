@@ -8,6 +8,7 @@ use JSON::PP qw(decode_json);
 use Math::BigInt;
 use MIME::Base64 qw(decode_base64 encode_base64);
 use Perl::Pure::TLS::EC ();
+use Perl::Pure::TLS::RSA ();
 use Perl::Pure::TLS::X509;
 
 # Go-generated, independently signed certificates. Every negative path
@@ -184,6 +185,22 @@ rejects 'ECDSA AlgorithmIdentifier with extra parameters', qr/Trailing DER/,
 my $message = "CertificateVerify\x00test";
 ok Perl::Pure::TLS::X509::verify_signature($leaf, $message, $der{salt32}),
     'Go RSA-PSS signature with SHA-256, MGF1-SHA256 and 32 bytes of salt';
+for my $bits (2049, 2052, 2053, 4096) {
+    my $key = Perl::Pure::TLS::RSA::public_key($der{"rsa-key-$bits"});
+    my $sig = $der{"rsa-sig-$bits"};
+    ok Perl::Pure::TLS::RSA::verify_pss($key, 'sha256', $message, $sig),
+        "Go RSA-PSS signature with a $bits-bit modulus";
+    eval { Perl::Pure::TLS::RSA::verify_pss($key, 'sha256', 'wrong', $sig) };
+    like $@, qr/Invalid RSA-PSS signature/, "reject an altered message at $bits bits";
+    next unless $bits == 2049;
+
+    # An odd exponent maps n - 1 to itself. That value fits the modulus
+    # width but cannot fit the 256-byte encoded PSS message.
+    my $large = $key->{n};
+    substr($large, -1) = chr(ord(substr($large, -1)) - 1);
+    eval { Perl::Pure::TLS::RSA::verify_pss($key, 'sha256', $message, $large) };
+    like $@, qr/Oversized RSA encoded message/, 'reject a nonzero leading PSS byte';
+}
 for my $method (qw(accuracy precision)) {
     local ($Math::BigInt::accuracy, $Math::BigInt::precision);
     Math::BigInt->$method(3);
