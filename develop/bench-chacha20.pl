@@ -10,8 +10,8 @@ use Perl::Pure::TLS::ChaCha20Poly1305 ();
 # to @INC and pass "https" for the optional loopback download.
 my $mode = shift // 'all';
 my $runs = shift // 5;
-die "Usage: $0 [all|block|crypt|open|https] [runs]\n"
-    unless $mode =~ /\A(?:all|block|crypt|open|https)\z/ && $runs =~ /\A[1-9][0-9]*\z/ && !@ARGV;
+die "Usage: $0 [all|block|crypt|poly1305|open|https] [runs]\n"
+    unless $mode =~ /\A(?:all|block|crypt|poly1305|open|https)\z/ && $runs =~ /\A[1-9][0-9]*\z/ && !@ARGV;
 $| = 1;
 say "Perl $^V ($Config{archname}, IV $Config{ivsize} bytes), median of $runs";
 
@@ -84,6 +84,27 @@ if ($mode eq 'all' || $mode eq 'crypt') {
         $out = Perl::Pure::TLS::ChaCha20Poly1305::_crypt($state, $plain) for 1 .. $records;
         return $out;
     }, sub ($out) { die "Bad stream" unless $out eq substr($sealed, 0, length $plain) });
+}
+if ($mode eq 'all' || $mode eq 'poly1305') {
+    # Fixed synthetic messages. Each key is used for just one test vector.
+    my $pattern = pack 'C*', 0 .. 255;
+    for my $case (
+        [   16, 'a2291a363def0b53845fa4125e4db545'],
+        [   64, 'ec478e3080abb4e797340d66edaea83b'],
+        [ 1024, '4e4bd856d954e66c498adfc0c26270e8'],
+        [ 4096, '13497a48cf6ce3aa337d30121037f144'],
+        [16384, 'ec36c1737483ed4d4ccaa251a13b3096'],
+    ) {
+        my ($size, $hex) = $case->@*;
+        my $message = substr($pattern x 64, 0, $size);
+        my $poly_key = pack 'C28V', 0 .. 27, $size;
+        my $count = $bytes / $size;
+        measure("poly1305 $size", $bytes, sub {
+            my $out;
+            $out = Perl::Pure::TLS::ChaCha20Poly1305::_poly1305($poly_key, $message) for 1 .. $count;
+            return $out;
+        }, sub ($out) { die "Bad tag" unless unpack('H*', $out) eq $hex });
+    }
 }
 if ($mode eq 'all' || $mode eq 'open') {
     measure('open', $bytes, sub {
