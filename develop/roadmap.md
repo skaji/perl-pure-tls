@@ -97,6 +97,24 @@ download respectively. Check both costs and peak memory before adding
 further complexity. Include short records, sizes just above batch
 boundaries and both Perl integer widths in future comparisons.
 
+The [AES-128-GCM prototype](history.md#2026-12-28--aes-128-gcm-prototype)
+sped up repeated 10 MiB downloads by 1.38x to 1.71x over ChaCha20-Poly1305.
+Its per-key setup time and memory use make short transfers an open question.
+The next experiments should address three points.
+
+1. Measure AES counter generation, GHASH and authenticated decryption
+   separately. Compare the first request with later requests on the same
+   connection, including small responses and mixed record lengths.
+2. Try packed AES planes and the S-box circuit independently of GHASH.
+   For GHASH, test a bounded set of batch sizes or reuse the suffix of a
+   larger mask for shorter inputs. Avoid allocating a new table for every
+   length a peer supplies. Keep key material local to one direction and
+   discard it on KeyUpdate.
+3. Compare both sealing and opening with independent vectors, including
+   partial blocks, invalid tags and key changes. Check 32-bit Perl, peak
+   memory with multiple connections and secret-dependent memory access
+   before considering a change to the cipher order.
+
 ### Trust and revocation
 
 Keep the [distrust list](README.md#maintaining-the-distrust-list) current.
@@ -127,11 +145,11 @@ not operate an update service.
 
 ### Deferred features and decisions
 
-* **Cipher order.** Keep ChaCha20-Poly1305 first while the client implements
-  AES in Perl. The [measurements](history.md#interoperability-and-test-coverage)
-  cover one platform and record size. Before reordering, compare encryption
-  and decryption for small HTTP messages and full records on several Perls.
-  A server can choose any suite the client offers.
+* **Cipher order.** Keep ChaCha20-Poly1305 first based on the
+  [original measurements](history.md#interoperability-and-test-coverage).
+  Revisit the order after the [record performance tests](#record-performance)
+  cover short and long transfers on several Perls. A server can choose
+  any suite the client offers.
 * **Session resumption.** HTTP keep-alive already reuses an open connection.
   Measure the cost of reconnecting to the same origin before caching
   [session tickets](https://www.rfc-editor.org/rfc/rfc9846.html#section-4.7.1).

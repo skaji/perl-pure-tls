@@ -584,3 +584,111 @@ encrypting 16624 bytes 50 times, median peak process RSS reported by
   39 on 5.24.4, where the default SSL backend was unavailable.
 * On macOS, `prove -lr t xt` passed 844 tests on each of the 11 stable
   Perl series from 5.24 through 5.44. Public HTTPS tests stayed disabled.
+
+## 2026-12-28 — AES-128-GCM prototype
+
+A pure Perl prototype outperformed ChaCha20-Poly1305 on repeated large
+downloads by reusing work across records under the same traffic key.
+At 751624a the [existing AES-GCM code](../lib/Perl/Pure/TLS/AESGCM.pm)
+took about 20 times as long as ChaCha20-Poly1305 to open 4097 bytes.
+The prototype ran outside the checkout. The client still offers
+ChaCha20-Poly1305 first.
+
+### Download and record timings
+
+Measured on macOS arm64 with 64-bit Perl 5.44.0, Go 1.27.5 and the
+[HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0).
+The [loopback benchmark](README.md#benchmark-chacha20) checked the 10 MiB
+body and connection reuse. The table shows medians of five downloads.
+An untimed warm-up included the per-key setup. The 4 KiB run used the
+original Go server. A temporary copy changed 2560 writes of 4 KiB to
+640 writes of 16 KiB, still flushing after every write.
+
+| Server write | ChaCha20-Poly1305 | AES-128-GCM prototype | Speedup | IO::Socket::SSL with AES-128-GCM |
+| --- | ---: | ---: | ---: | ---: |
+| 4 KiB | 1.220 s | 0.884 s | 1.38x | 13.45 ms |
+| 16 KiB | 0.914 s | 0.535 s | 1.71x | 6.60 ms |
+
+The experimental client offered only `TLS_AES_128_GCM_SHA256` for the AES
+runs. It used the prototype for incoming records with 4096, 4097, 16384
+or 16385 bytes before the tag. Other lengths and all outgoing records
+used the existing AES code. The 4 KiB result was still about 66 times
+the IO::Socket::SSL time, well above the goal of 10 times.
+
+Separate authenticated decryption measurements used five bytes of
+associated data. The table shows medians of seven samples after a warm-up.
+The input sizes include the TLS inner content type byte. Each call
+verified the 16-byte tag, which does not count toward throughput.
+
+| Input bytes | AES-128-GCM at 751624a | ChaCha20-Poly1305 at 751624a | AES-128-GCM prototype |
+| ---: | ---: | ---: | ---: |
+| 4097 | 0.40 MiB/s | 8.29 MiB/s | 11.62 MiB/s |
+| 16385 | 0.46 MiB/s | 11.20 MiB/s | 20.29 MiB/s |
+
+At 4097 bytes, generating the tag mask and keystream took 5.35 ms and
+GHASH took 4.37 ms in the existing code. The prototype brought those
+costs to 188 µs and 145 µs respectively.
+
+### How the prototype worked
+
+**AES.** The existing implementation uses a byte for each bit in a plane.
+The prototype packed the same bit from eight blocks into each byte and
+prepared the round keys in that layout once per size and key. It combined
+each record's 96-bit nonce with counter 1 for the tag mask and counters
+2 onward for the keystream. It encrypted them together in one batch
+rounded up to a multiple of eight blocks.
+
+The [113-gate AES S-box published by NIST](https://github.com/usnistgov/Circuits/blob/master/data/slp/aes/old-2020/aes-sbox-fwd-g113-a32-d27-ad6.slp)
+replaced field exponentiation in the data rounds. Perl string AND, XOR
+and complement evaluated the circuit across all blocks. The circuit
+numbers its inputs and outputs from the most significant bit. The code
+grouped byte positions in AES row order, used `substr` for ShiftRows and
+combined rotated planes with XOR for MixColumns. Four masked swaps
+transposed each 16-by-16 byte tile back into block order.
+
+**GHASH.** For a fixed key and input length, each output bit is the parity
+of a fixed subset of input bits. Let `H = AES_K(0^128)` and let `X1`
+through `Xm` be the padded associated data, padded ciphertext and final
+length block from [SP 800-38D §§6–7](https://doi.org/10.6028/NIST.SP.800-38D).
+Expanding the recurrence gives `X1·H^m XOR X2·H^(m-1) XOR … XOR Xm·H`
+in the GCM field.
+
+The prototype precomputed those powers and stored 128 masks, one per
+output bit. For input block `i`, the column for bit `j` is the product of
+the corresponding basis element and `H^(m-i+1)`. The most significant
+bit represents the constant term. Each mask spans the entire GHASH
+input.
+
+To build the masks in parallel across blocks, start with the bits of
+each power in reverse order. Within each 128-bit group, XOR in copies
+shifted right by 121, 126 and 127 bits to obtain the mask for output
+bit 127. To build rows 0 through 126, start with a zero row. Before
+each shift, XOR in row 127 for rows 0, 1, 2 and 7. Shift each group
+right by one and insert the corresponding bit of its power at the left.
+Prevent shifts from crossing group boundaries.
+
+For each record the prototype ANDed each mask with the input, XORed halves
+at eight-byte boundaries down to one word, then folded that word with
+shifts of 32, 16, 8, 4, 2 and 1 to obtain its parity. It verified the
+tag before returning plaintext.
+
+### Setup costs and limits
+
+The prototype built a context for each traffic key and selected length.
+With a five-byte TLS header the masks alone take
+`128 × 16 × (2 + ceil(input_bytes / 16))` bytes. Setup includes the AES
+round keys, counter layout, hash subkey and GHASH masks. Peak RSS below
+is the increase over loading the same modules with no context, measured
+with `/usr/bin/time -l` across five fresh processes.
+
+| Input bytes | Setup per context | GHASH masks | Increase in median peak RSS |
+| ---: | ---: | ---: | ---: |
+| 4097 | ~9 ms | 0.51 MiB | 1.63 MiB |
+| 16385 | ~28 ms | 2.01 MiB | 5.64 MiB |
+
+On macOS we tested Perl 5.24.4 and 5.44.0. On each build the prototype
+opened 120 records from Node.js 26.15.1 across 1024, 4096, 4097, 16384
+and 16385 bytes. It rejected all 480 changes to nonces, associated data,
+ciphertexts and tags. These checks cover selected sizes on 64-bit builds.
+Timing safety, 32-bit support, arbitrary lengths and the cost of short
+requests remain open. See the [next experiments](roadmap.md#record-performance).
