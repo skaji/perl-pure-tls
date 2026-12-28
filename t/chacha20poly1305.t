@@ -52,6 +52,17 @@ is unpack('H*', substr($stream, 0, 64)), join('', qw(
     b5129cd1de164eb9cbd083e8a2503c4e
 )), 'ChaCha20 block function';
 
+# Node.js crypto.createCipheriv('chacha20', key, counterLE || nonce).
+# All ones in the key, counter and nonce force sums beyond 32 bits.
+my $state = [unpack 'V16', 'expand 32-byte k' . ("\xff" x 48)];
+my $block = Perl::Pure::TLS::ChaCha20Poly1305::_block($state, 0xffffffff);
+is unpack('H*', $block), join('', qw(
+    d72b21cfa4b6b0c41d61f62b8a11159c
+    6a4f63bc56c2035796c7ad37811121bb
+    ec56d54a530f3a933dd28a50feb23bfa
+    f64f405be985f3718bdf4683e96be749
+)), 'ChaCha20 block with maximum word values';
+
 # RFC 8439, section 2.8.2.
 my $key = pack 'C*', 0x80 .. 0x9f;
 my $nonce = bytes('070000004041424344454647');
