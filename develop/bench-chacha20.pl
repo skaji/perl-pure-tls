@@ -10,8 +10,8 @@ use Perl::Pure::TLS::ChaCha20Poly1305 ();
 # to @INC and pass "https" for the optional loopback download.
 my $mode = shift // 'all';
 my $runs = shift // 5;
-die "Usage: $0 [all|block|crypt|poly1305|open|https] [runs]\n"
-    unless $mode =~ /\A(?:all|block|crypt|poly1305|open|https)\z/ && $runs =~ /\A[1-9][0-9]*\z/ && !@ARGV;
+die "Usage: $0 [all|block|crypt|sizes|poly1305|open|https] [runs]\n"
+    unless $mode =~ /\A(?:all|block|crypt|sizes|poly1305|open|https)\z/ && $runs =~ /\A[1-9][0-9]*\z/ && !@ARGV;
 $| = 1;
 say "Perl $^V ($Config{archname}, IV $Config{ivsize} bytes), median of $runs";
 
@@ -78,12 +78,22 @@ if ($mode eq 'all' || $mode eq 'block') {
         return $out;
     }, sub ($out) { die "Bad block" unless $out eq $expected });
 }
-if ($mode eq 'all' || $mode eq 'crypt') {
-    measure('crypt', $bytes, sub {
-        my $out;
-        $out = Perl::Pure::TLS::ChaCha20Poly1305::_crypt($state, $plain) for 1 .. $records;
-        return $out;
-    }, sub ($out) { die "Bad stream" unless $out eq substr($sealed, 0, length $plain) });
+if ($mode eq 'all' || $mode eq 'crypt' || $mode eq 'sizes') {
+    my @sizes = $mode eq 'sizes' ? (64, 1024, 1984, 1985, 2048, 4096, 4097, 8192, 16384, 16624) : (4096);
+    # Check the batched stream against consecutive scalar blocks.
+    my $expected = join '', map {
+        Perl::Pure::TLS::ChaCha20Poly1305::_block($state, $_)
+    } 1 .. int(($sizes[-1] + 63) / 64);
+    for my $size (@sizes) {
+        my $input = "\0" x $size;
+        my $count = int($bytes / $size);
+        my $name = $mode eq 'sizes' ? "crypt $size" : 'crypt';
+        measure($name, $size * $count, sub {
+            my $out;
+            $out = Perl::Pure::TLS::ChaCha20Poly1305::_crypt($state, $input) for 1 .. $count;
+            return $out;
+        }, sub ($out) { die "Bad stream" unless $out eq substr($expected, 0, $size) });
+    }
 }
 if ($mode eq 'all' || $mode eq 'poly1305') {
     # Fixed synthetic messages. Each key is used for just one test vector.

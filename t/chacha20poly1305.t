@@ -93,6 +93,19 @@ is unpack('H*', $result), unpack('H*', $sealed), 'seal with RFC 8439 inputs';
 my $opened = Perl::Pure::TLS::ChaCha20Poly1305::open($key, $nonce, $aad, $sealed);
 is unpack('H*', $opened), unpack('H*', $plaintext), 'open RFC 8439 ciphertext';
 
+# Compare each batch and its scalar tail with consecutive counter blocks.
+# Reuse the state so a stale counter cannot affect the next stream.
+my $initial = [unpack 'V16', 'expand 32-byte k' . $key . ("\0" x 4) . $nonce];
+my $expected_stream = join '', map {
+    Perl::Pure::TLS::ChaCha20Poly1305::_block($initial, $_)
+} 1 .. 260;
+for my $boundary (128, 256, 31 * 64, 4096, 72 * 64, 8192, 144 * 64, 16384) {
+    for my $n ($boundary - 1, $boundary, $boundary + 1) {
+        my $actual = Perl::Pure::TLS::ChaCha20Poly1305::_crypt($initial, "\0" x $n);
+        ok $actual eq substr($expected_stream, 0, $n), "ChaCha20 counter order at $n bytes";
+    }
+}
+
 # SHA-256 of each ciphertext and tag from Node's chacha20-poly1305.
 # Cover Poly1305 and ChaCha20 block boundaries and the input limits.
 for my $case (
@@ -104,6 +117,12 @@ for my $case (
     [   17,    63, '7b75239728595bc992c333be3fcb11eb8d55df03f6c4ac00fa5eb8c47910d846'],
     [    5,    64, 'cde628d4fb3abe4a9e4c1c7deb0e532c7188ea5bb1f8cc8abe903c33d57162b9'],
     [    5,    65, 'e73a684cfe9185bab0c9f73ede99cf4fbe1813d17b2b8383ca63448751aee07a'],
+    [    5,  1985, '2f06929c474586c2ab741d11dd5b8e568906616045975d413ed12dd90f5f69b6'],
+    [    5,  4097, 'a4b564dca596270432f3de0e0dccce80b809118c2a727306871b3d0aa05d0ecc'],
+    [    5,  4609, '4a0c0ed6b049a8c22f32b78b1f161d90207e2dbf3fb83c67d491141fc63d24b1'],
+    [    5,  8193, '0bc4bc32e134aaa8683375b81f4d3e8da84f68156ae4a2649086360a43a8706f'],
+    [    5,  9217, '11a08f2246fe2d01ec8d003e08c0337d4231f27c13884a487ed1a32a9875c758'],
+    [    5, 16384, '4b3cc270823760aac79d832ae83f528606e736ec7269b14cc9cfd9a30a7c11f8'],
     [    5, 16385, '1d7b54e9d656855ab7cf1f3d8dfc63f9d9a5b3fee2fd92b452b4028414babc05'],
     [65535, 16624, 'f64b54a63fc52e9e8bf6ccfd187343835aaa378e3f87cfcf8bac11a7ecb46edf'],
 ) {
