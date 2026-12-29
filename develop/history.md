@@ -1136,6 +1136,11 @@ The integration checks used the fork at `6944537`.
 * A fresh checkout built and tested a host-only script. An archive made
   with `git archive` passed the Perl-only tests without generated files.
   The archive skipped the Go loopback fixture, which lives in the checkout.
+* The manual `native_bundle` CI option combines the four runners' images.
+  It checks the digest and HTTPS behavior of a single script across all
+  targets, including Intel macOS. Ordinary pushes still test host builds.
+  The generated header identifies the experimental client and credits
+  the bundled modules. These comments add 344 bytes to the timed example.
 * Development-only comparisons used Node.js to check sealing, opening
   and modified tags for every plaintext length from 0 through 16,385
   in all three suites, including both AES paths. Go provided independent

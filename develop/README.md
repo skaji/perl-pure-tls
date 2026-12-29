@@ -251,8 +251,8 @@ Check the TAP output for skips. A stock HTTP::Tiny skips the adapter tests.
 The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0)
 declares Perl::Pure::TLS as a prerequisite. The backend still needs to be
 selected explicitly at runtime. CI tests the two checkouts together. When
-updating the fork revision in `.github/workflows/ci.yaml`, keep the Linux
-and Windows pins in sync.
+updating the fork revision, change `HTTP_TINY_REF` in
+`.github/workflows/ci.yaml` for all jobs.
 
 ### Opt-in public HTTPS checks
 

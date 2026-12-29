@@ -45,6 +45,26 @@ of a successful HTTPS GET to stdout and disables proxies and redirects.
 entirely. By default the script tries native initialization once, then uses
 Perl if initialization failed. A record authentication error is always fatal.
 
+## Build all four targets with GitHub Actions
+
+For a trusted revision, run [CI](../.github/workflows/ci.yaml) manually
+with `native_bundle` selected. Each native runner builds and tests its own
+images. A single job then packages them with the pinned HTTP::Tiny fork.
+All four runners check the SHA-256 of that same script, run its startup
+self-test and exercise verified HTTPS against the loopback fixture.
+
+```sh
+gh workflow run ci.yaml --ref main -f native_bundle=true
+# After the run succeeds, replace RUN_ID with its numeric ID.
+gh run download RUN_ID -n native-get -D build/ci
+shasum -a 256 build/ci/native-get.pl
+```
+
+Compare the digest with the run summary before use. The `native-get`
+artifact contains only the experimental script and expires after seven
+days. This is a development build. A matching digest checks the transfer
+and does not authenticate the build environment.
+
 ## Build from a checkout
 
 Use a trusted checkout on a build machine with Perl, a C compiler, the
@@ -191,7 +211,8 @@ temporary-image load outweighed the handshake savings for one small GET.
 | Linux arm64 | 31.50 | 34.54 | 66.38 | 52.75 |
 | Linux amd64 | 102.19 | 111.55 | 173.98 | 146.28 |
 
-The example was 345,600 bytes. The generated image module contributed
+The local four-target example was 345,944 bytes including the header
+with source and license information. The generated image module contributed
 121,264 bytes after packing, including the license notices and module
 wrapper. These sizes vary with compiler, linker and revisions.
 
