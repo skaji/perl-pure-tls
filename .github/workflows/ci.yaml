@@ -39,6 +39,28 @@ jobs:
           prove -Ihttp-tiny/lib -lr t xt
           cd http-tiny
           prove -I../lib -lr t
+      - name: Verify a standalone script with only Perl core at runtime
+        run: |
+          cpanm -nq App::FatPacker
+          perl develop/build-native.pl
+          perl develop/embed-native.pl linux-amd64
+          perl develop/fatpack-native.pl http-tiny/lib >build/native-get.pl
+          PURE_TLS_TEST_NATIVE=1 prove -Ibuild/lib -Ibuild/test -l xt/native-*.t
+  test-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and exercise the host image with system Perl
+        run: |
+          /usr/bin/perl -V:version -V:archname
+          /usr/bin/perl develop/build-native.pl
+          target=$(/usr/bin/perl -Ilib -MPerl::Pure::TLS::Native::Bridge -e 'print Perl::Pure::TLS::Native::Bridge::target()')
+          /usr/bin/perl develop/embed-native.pl "$target"
+          PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Ibuild/lib -Ibuild/test -l xt/native-*.t
   test-macos:
     runs-on: macos-latest
     steps:
