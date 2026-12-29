@@ -485,18 +485,21 @@ sub _ghash ($self, $aad, $ciphertext) {
     my $len = length($input);
     my $sum = "\0" x 16;
     my $basis = $self->{basis} //= basis($self->{h});
-    # Small records and one-off keys need only the 2 KiB basis.
-    if ($len <= 384 || $self->{seen} < 3) {
-        ++$self->{seen} if $len > 384;
+    # Keep the 2 KiB basis for short records. For inputs of 4 KiB or
+    # more even one record can amortize a small mask table. Defer
+    # the much larger tables until the ninth nontrivial record.
+    ++$self->{seen} if $len > 384 && $self->{seen} <= 8;
+    if ($len <= 384 || ($len < 4096 && $self->{seen} <= 3 && !$self->{rows})) {
         for (my $pos = 0; $pos < $len; $pos += 16) {
             $sum = product($basis, $sum ^. substr($input, $pos, 16));
         }
         return $sum;
     }
-    # Only grow through fixed sizes. Stop at 520 blocks (about 1 MiB
-    # of masks per traffic key). Two passes cover a full TLS record.
     my $rows = $self->{rows};
-    my $count = $len <= 72 * 16 ? 72 : $len <= 264 * 16 ? 264 : 520;
+    # Stop at 520 blocks (about 1 MiB of masks per traffic key).
+    my $count = $len <= 72 * 16 ? 72
+              : $self->{seen} <= 8 ? 24
+              : $len <= 264 * 16 ? 264 : 520;
     if (!$rows || $rows->{width} < $count * 16) {
         $self->{rows} = $rows = masks($self, $count);
     }
