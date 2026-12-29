@@ -1,0 +1,60 @@
+# AES-128-GCM receive code
+
+[BearSSL](https://bearssl.org/) provides a small GCM implementation with
+separate CTR and GHASH backends. The same GCM code can use portable C or
+CPU instructions. Only the sources in [sources.txt](sources.txt) are built.
+The client needs neither a system copy of BearSSL nor OpenSSL.
+
+## Interface
+
+Both functions in [aead.h](aead.h) accept a 16-byte key, a 12-byte nonce,
+a 5-byte record header, up to 16,385 bytes of ciphertext and a 16-byte
+authentication tag, concatenated in that order. The caller checks the
+individual field lengths and supplies an output buffer large enough for
+the plaintext. Each call starts with fresh key and GCM contexts.
+Decryption uses a private scratch buffer. The adapter copies bytes out
+only if BearSSL accepts the entire tag. Authentication failure is final.
+
+* `native_open` uses bitsliced AES (`ct64`) and `ctmul64` GHASH.
+* `native_open_hardware` uses AES-NI and PCLMULQDQ on amd64 if CPUID
+  reports those instructions, SSSE3 and SSE4.1. Otherwise it uses the
+  portable code.
+* On little-endian arm64 the hardware entry point **requires** Advanced
+  SIMD, AES and PMULL. The caller must establish support before calling
+  it. Linux reports these features in
+  [AT_HWCAP](https://www.kernel.org/doc/html/latest/arch/arm64/elf_hwcaps.html).
+  Use the portable entry point when unsure. Keep architecture-specific
+  compiler options local to the accelerated functions.
+
+## Sources and licenses
+
+* [BearSSL 0.6 archive](https://www.bearssl.org/bearssl-0.6.tar.gz),
+  SHA-256 `6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14`,
+  tag `v0.6` at `8ef7680081c61b486622f2d983c0d3d21e83caad`.
+  The C files under `bearssl/` come from `src/aead`, `src/codec`,
+  `src/hash` and `src/symcipher`, with trailing whitespace removed.
+  These files still matched the upstream Git tree at
+  `7bea48e5e850ab4cafbe68d3765cdaba13a86d6f`.
+  The local headers extract the declarations and byte codecs needed
+  from `src/inner.h` and `inc/bearssl_{aead,block,hash}.h`. They supply
+  private byte copy and fill loops, compiler settings and CPU checks.
+  See the [MIT notice](bearssl/LICENSE).
+* [sse2neon at 2272251c](https://github.com/DLTcollab/sse2neon/blob/2272251cc3ad9cba8b8c47c4065811cfb396b802/sse2neon.h)
+  supplies the basis for [neon.h](sse2neon/neon.h). This local adaptation
+  maps only the intrinsics used by BearSSL to little-endian arm64,
+  using unsigned byte vectors and hardware AES and PMULL. See the
+  [MIT notice](sse2neon/LICENSE).
+
+Keep both license notices with the embedded code.
+
+## Limits
+
+BearSSL describes the release as beta and documents its
+[constant-time techniques](https://bearssl.org/constanttime.html).
+Portable GHASH assumes [fixed-time integer multiplication](https://bearssl.org/ctmul.html).
+The adapter wipes its scratch plaintext and top-level contexts. Additional
+copies can remain in Perl scalars, registers and the stack. The bridge and
+adapter together use more than 32 KiB of stack per active call.
+We have no independent audit of this combination. Recheck generated code,
+CPU dispatch, dependencies and test vectors when updating either source
+or compiler. These checks do not establish timing safety.

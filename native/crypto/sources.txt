@@ -1,0 +1,11 @@
+aead.c
+bearssl/gcm.c
+bearssl/dec32le.c
+bearssl/enc32le.c
+bearssl/ghash_ctmul64.c
+bearssl/aes_ct64.c
+bearssl/aes_ct64_ctr.c
+bearssl/aes_ct64_enc.c
+bearssl/aes_x86ni.c
+bearssl/aes_x86ni_ctr.c
+bearssl/ghash_pclmul.c
