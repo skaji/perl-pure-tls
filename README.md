@@ -132,19 +132,23 @@ a failed authentication with another backend or disables verification.
 This project explores how far Perl alone can take a TLS 1.3 client.
 Speed is not a primary goal.
 
-With native acceleration disabled, downloading a 10 MiB file over HTTPS
-took about **16–22 times as long** with Perl::Pure::TLS as with
-IO::Socket::SSL. See the [native measurements](develop/native.md#measurements)
-for startup and transfer times with acceleration. The table shows median
-download times from a [loopback benchmark](develop/README.md#benchmark-aes-gcm)
-on an Apple M4 with Perl 5.44.0. Both clients used AES-128-GCM.
+With [native acceleration](#native-acceleration), Perl::Pure::TLS took
+**1.5 times as long** as IO::Socket::SSL to download a 10 MiB file over
+HTTPS on a reused connection and **2.2–2.7 times as long** on a new one.
+The pure Perl fallback took **15–22 times as long**.
 
-| Server writes | Connection | Perl::Pure::TLS | IO::Socket::SSL | Time ratio |
+| Server writes | Connection | IO::Socket::SSL | Native | Pure Perl |
 | --- | --- | ---: | ---: | ---: |
-| 4 KiB | New | 316.20 ms | 19.98 ms | 15.8× |
-| 4 KiB | Reused | 282.54 ms | 17.88 ms | 15.8× |
-| 16 KiB | New | 285.54 ms | 13.02 ms | 21.9× |
-| 16 KiB | Reused | 248.28 ms | 11.32 ms | 21.9× |
+| 4 KiB | New | 20.40 ms | 45.79 ms (2.2×) | 315.12 ms (15.4×) |
+| 4 KiB | Reused | 18.67 ms | 28.14 ms (1.5×) | 281.07 ms (15.1×) |
+| 16 KiB | New | 13.22 ms | 35.20 ms (2.7×) | 285.15 ms (21.6×) |
+| 16 KiB | Reused | 11.38 ms | 17.01 ms (1.5×) | 244.23 ms (21.5×) |
+
+Each time is the median of 27 [loopback downloads](develop/README.md#benchmark-aes-gcm)
+on an Apple M4 with Perl 5.44.0 and AES-128-GCM. Ratios are relative to
+IO::Socket::SSL. New connections include the TLS handshake and certificate
+verification. All timings exclude [one-time native initialization](develop/native.md#measurements),
+which can outweigh the savings for a single small request.
 
 ## Tests
 
