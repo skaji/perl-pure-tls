@@ -6,7 +6,6 @@ package Perl::Pure::TLS::Wire;
 
 use Exporter 'import';
 use Perl::Pure::TLS::CipherSuite qw(cipher_suite offered_suites);
-use Perl::Pure::TLS::Native ();
 our @EXPORT_OK = qw(message client_hello server_hello
                     check_extensions certificate_request certificates signature);
 
@@ -77,12 +76,12 @@ sub client_hello ($random, $public, $sni, $group = 29, $cookie = undef) {
         . list16(offered_suites()) . pack('CC n/a*', 1, 0, $ext));
 }
 
-sub server_hello ($body, $group = 29, $retry_suite = undef, $crypto = Perl::Pure::TLS::Native::backend()) {
+sub server_hello ($body, $group = 29, $retry_suite = undef) {
     die "Invalid legacy version" unless uint(\$body, 2) == 0x0303;
     my $retry = take(\$body, 32) eq $retry_random;
     die "Second HelloRetryRequest" if $retry && $retry_suite;
     die "Unexpected session ID" if length vector(\$body, 1);
-    my $suite = cipher_suite(uint(\$body, 2), $crypto);
+    my $suite = cipher_suite(uint(\$body, 2));
     die "Changed cipher suite after HelloRetryRequest" if $retry_suite && $retry_suite->{id} != $suite->{id};
     die "Unsupported TLS compression" if uint(\$body, 1);
     my %ext = extensions(\$body);

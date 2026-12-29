@@ -41,12 +41,6 @@ jobs:
           ref: ${{ env.HTTP_TINY_REF }}
           path: http-tiny
           persist-credentials: false
-      - name: Test TLS and the HTTP adapter with core modules
-        run: |
-          go version
-          prove -Ihttp-tiny/lib -lr t xt
-          cd http-tiny
-          prove -I../lib -lr t
       - &native-checkout
         uses: actions/checkout@v7
         with:
@@ -60,13 +54,22 @@ jobs:
           chmod +x perl-pure-native/script/perl-pure-native
           echo "$GITHUB_WORKSPACE/perl-pure-native/script" >> "$GITHUB_PATH"
           echo "PERL5LIB=$GITHUB_WORKSPACE/perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}" >> "$GITHUB_ENV"
+      - name: Test the bundled TLS images and HTTP adapter
+        run: |
+          go version
+          prove -Ihttp-tiny/lib -lr t xt
+          cd http-tiny
+          prove -I../lib -lr t
       - name: Verify a standalone script with only Perl core at runtime
         run: |
           perl develop/build-native.pl
           perl develop/embed-native.pl linux-amd64
           perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
-          PURE_TLS_TEST_NATIVE=1 prove -Inative-build/lib -Ilib xt/native-*.t
+          prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r t xt
+
   test-native:
+    env:
+      PURE_TLS_FIXTURE: native-build/fixture
     strategy:
       fail-fast: false
       matrix:
@@ -93,14 +96,14 @@ jobs:
           mkdir -p native-build
           go build -o native-build/fixture develop/server.go
           /usr/bin/perl develop/fatpack-native.pl http-tiny/lib >native-build/native-get.pl
-          PURE_TLS_FIXTURE=native-build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Ilib xt/native-*.t
+          /usr/bin/prove -Ilib -Ihttp-tiny/lib -r t xt
       - name: Rebuild and exercise the host image
         run: |
           /usr/bin/perl develop/build-native.pl
           target=$(/usr/bin/perl -MPerl::Pure::Native -e 'print Perl::Pure::Native::target()')
           /usr/bin/perl develop/embed-native.pl "$target"
           /usr/bin/perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
-          PURE_TLS_FIXTURE=native-build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Inative-build/lib -Ilib xt/native-*.t
+          /usr/bin/prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r t xt
       - uses: actions/upload-artifact@v7
         if: inputs.native_bundle
         with:
@@ -155,7 +158,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       SHA256: ${{ needs.pack-native.outputs.sha256 }}
-      PURE_TLS_TEST_NATIVE: 1
     steps:
       - uses: actions/checkout@v7
         with:
@@ -173,7 +175,7 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           echo "$SHA256  native-build/native-get.pl" | shasum -a 256 -c -
-          /usr/bin/perl native-build/native-get.pl --native --check
+          /usr/bin/perl native-build/native-get.pl --check
           go build -o native-build/fixture develop/server.go
           PURE_TLS_FIXTURE=native-build/fixture /usr/bin/prove -v xt/native-fatpack.t
       - name: Verify the same script with Strawberry Perl
@@ -182,21 +184,17 @@ jobs:
           PURE_TLS_FIXTURE: native-build/fixture.exe
         run: |
           if ((Get-FileHash native-build/native-get.pl).Hash -ne $env:SHA256) { throw "Unexpected script digest" }
-          perl native-build/native-get.pl --native --check
+          perl native-build/native-get.pl --check
           if ($LASTEXITCODE) { exit 1 }
           go build -o native-build/fixture.exe develop/server.go
           if ($LASTEXITCODE) { exit 1 }
           prove -v xt/native-fatpack.t
 
-  test-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: /usr/bin/perl -V
-      - run: /usr/bin/prove -lr t
   test-windows:
     runs-on: windows-latest
     timeout-minutes: 12
+    env:
+      PURE_TLS_FIXTURE: native-build/fixture.exe
     strategy:
       fail-fast: false
       matrix:
@@ -214,13 +212,21 @@ jobs:
         with:
           distribution: strawberry
           perl-version: ${{ matrix.perl }}
-      # actions-setup-perl adds its own Mozilla::CA to PERL5LIB.
-      - name: Use Strawberry Perl's own module search path
-        run: Add-Content -Path $env:GITHUB_ENV -Value "PERL5LIB="
+      - *native-checkout
+      # Replace actions-setup-perl's Mozilla::CA with Strawberry Perl's own modules.
+      - name: Prepare the Windows native tests
+        run: |
+          Add-Content $env:GITHUB_ENV "PERL5LIB=$env:GITHUB_WORKSPACE\perl-pure-native\lib"
+          Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\perl-pure-native\script"
+          New-Item -ItemType Directory -Path native-build
+          go build -o native-build/fixture.exe develop/server.go
       - run: perl -V
       - run: perl -MWin32::API -MMozilla::CA -e "print Mozilla::CA::SSL_ca_file()"
-      - run: go version
-      - run: prove -Ihttp-tiny/lib -lr t xt
+      - name: Test the checked-in DLL with Strawberry Perl
+        run: |
+          perl develop/fatpack-native.pl http-tiny/lib >native-build/native-get.pl
+          if ($LASTEXITCODE) { exit 1 }
+          prove -Ilib -Ihttp-tiny/lib -r t xt
       - name: Test HTTP::Tiny with Strawberry Perl
         working-directory: http-tiny
         run: prove -I../lib -lr t
@@ -233,24 +239,8 @@ jobs:
           perl -Ilib -Ihttp-tiny/lib eg/get.pl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           prove -Ihttp-tiny/lib -lv xt/live.t
-      - *native-checkout
-      - name: Prepare the Windows native tests
-        run: |
-          Add-Content $env:GITHUB_ENV "PERL5LIB=$env:GITHUB_WORKSPACE\perl-pure-native\lib"
-          Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\perl-pure-native\script"
-          New-Item -ItemType Directory -Path native-build
-          go build -o native-build/fixture.exe develop/server.go
-      - name: Test the checked-in DLL with Strawberry Perl
-        env: &windows-native-tests
-          PURE_TLS_TEST_NATIVE: 1
-          PURE_TLS_FIXTURE: native-build/fixture.exe
-        run: |
-          perl develop/fatpack-native.pl http-tiny/lib >native-build/native-get.pl
-          if ($LASTEXITCODE) { exit 1 }
-          prove -Ilib -Ihttp-tiny/lib -r xt
       - name: Rebuild and exercise the Windows DLL
         if: matrix.perl == 'runner'
-        env: *windows-native-tests
         run: |
           gcc --version
           perl develop/build-native.pl
@@ -259,7 +249,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
           if ($LASTEXITCODE) { exit 1 }
-          prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r xt
+          prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r t xt
       - uses: actions/upload-artifact@v7
         if: inputs.native_bundle && matrix.perl == 'runner'
         with:
@@ -272,7 +262,6 @@ jobs:
     needs:
       - test-linux
       - test-native
-      - test-macos
       - test-windows
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest

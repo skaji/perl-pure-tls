@@ -14,23 +14,19 @@ use Perl::Pure::TLS::Random ();
 use Perl::Pure::TLS::Record;
 use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions
                             certificate_request certificates signature);
-use Perl::Pure::TLS::X25519 ();
 use Perl::Pure::TLS::X509 ();
 
 sub new ($class, $hostname, $ca_file) {
     my ($kind, $name) = Perl::Pure::TLS::PKIX::identity($hostname);
     my $sni = $kind eq 'dns' ? $name : undef;
     utf8::downgrade($sni) if defined $sni;
-    # Keep the same backend through retries, even if the application changes
-    # the default while this connection is waiting for ServerHello.
-    my $crypto = Perl::Pure::TLS::Native::for_connection();
+    my $crypto = Perl::Pure::TLS::Native->instance;
     my ($random, $private) = unpack('a32a32', Perl::Pure::TLS::Random::bytes(64));
-    my $public = Perl::Pure::TLS::X25519::public_key($private, $crypto);
+    my $public = $crypto->x25519_public($private);
     my $hello = client_hello($random, $public, $sni);
     return bless {
         hostname   => $hostname,
         ca_file    => $ca_file,
-        crypto     => $crypto,
         sent_sni   => defined $sni,
         private    => $private,
         group      => 29,
@@ -74,7 +70,7 @@ my sub retry_hello ($self, $first, $reply, $raw) {
 }
 
 my sub receive_hello ($self, $body, $raw) {
-    my $reply = server_hello($body, $self->{group}, $self->{suite}, $self->{crypto});
+    my $reply = server_hello($body, $self->{group}, $self->{suite});
     my $suite = $self->{suite} = $reply->{suite};
     # Only now do we know which hash to use for the transcript.
     if (my $first = delete $self->{first}) {
@@ -85,7 +81,7 @@ my sub receive_hello ($self, $body, $raw) {
     my $private = delete $self->{private};
     my $shared = $self->{group} == 23
         ? Perl::Pure::TLS::EC::shared_secret($private, $reply->{peer})
-        : Perl::Pure::TLS::X25519::shared_secret($private, $reply->{peer}, $self->{crypto});
+        : Perl::Pure::TLS::Native->instance->x25519($private, $reply->{peer});
     my $secret = handshake_secret($shared, $suite->{bits});
     my $hash = $self->{transcript}->clone->digest;
     $self->{master} = master_secret($secret);
@@ -235,17 +231,6 @@ sub feed ($self, $chunk) {
             my ($type, $size) = unpack('Cx2n', $self->{wire});
             die "Oversized TLS record" if $size > ($type == 23 ? 16401 : 16384);
             last if length($self->{wire}) < 5 + $size;
-            # Never wait for more input to fill a batch or skip a
-            # handshake fragment, idle limit or handshake state check.
-            if ($type == 23 && length($self->{wire}) >= 2 * (5 + $size)
-                && $self->connected && !length($self->{fragment}) && $self->{idle} < 1024) {
-                my ($used, $body) = $self->{reader}->_open_batch($self->{wire}, $size);
-                if ($used) {
-                    substr($self->{wire}, 0, $used, '');
-                    $self->_content(23, $body);
-                    next;
-                }
-            }
             my $header = substr($self->{wire}, 0, 5, '');
             my $bytes = substr($self->{wire}, 0, $size, '');
             die "Too many non-application records" if ++$self->{idle} > 1024;

@@ -153,6 +153,23 @@ is $c->drain, $writer->update->seal(23, 'updated'), 'write sequence reset';
 $c->feed("\x17");
 ok !$c->idle, 'partial record prevents reuse';
 
+{
+    my $client = established();
+    my $peer = $class->new($v{s_ap});
+    my $bad = $peer->seal(23, 'discard me');
+    vec($bad, length($bad) - 1, 8) ^= 1;
+    my $attempts = 0;
+    my $suite = $client->{reader}{suite};
+    my $open = $suite->{open};
+    local $suite->{open} = sub { ++$attempts; $open->(@_) };
+    $client->write('queued');
+    rejected sub { $client->feed($bad) }, qr/authentication failed/, 'bad tag is fatal';
+    is $attempts, 1, 'never retry a failed record';
+    is $client->pending, 0, 'no unauthenticated plaintext';
+    is $client->drain, '', 'discard queued output on failure';
+    rejected sub { $client->feed('') }, qr/connection failed/, 'cannot reuse a failed connection';
+}
+
 my $long = established();
 my $peer = $class->new($v{c_ap});
 $long->{writer}{seq} = $peer->{seq} = 2**24 - 1;

@@ -1,20 +1,14 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
-  - Include a Windows amd64 DLL for native acceleration on 64-bit
-    Strawberry Perl.
-  - Use optional Perl::Pure::Native v0.0.1 to load the bundled AES-GCM,
-    ChaCha20-Poly1305 and X25519 code. Try it on the first connection
-    and use Perl if initialization fails. Support explicit enable
-    and disable for subsequent connections.
+  - Require Perl::Pure::Native v0.0.1 or later for the bundled AES-GCM,
+    ChaCha20-Poly1305 and X25519 implementations. Remove the Perl
+    fallback and backend switches. Abort connection setup if loading
+    or the startup self-test fails.
+  - Support 64-bit Perl on Linux and macOS (amd64 and arm64) and
+    64-bit Strawberry Perl on Windows (amd64).
   - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.
-  - Open up to eight buffered AES-GCM records of 1 to 4 KiB together
-    and reduce GHASH setup time for short transfers.
-  - Speed up P-256 and P-384 arithmetic, including ECDSA verification.
-  - Process consecutive AES-GCM application records together and reduce
-    X25519 and RSA verification time on Perls with 64-bit integers.
-  - Speed up AES-GCM records with packed counters and bounded GHASH
-    tables that are reused until the traffic key changes.
+  - Speed up P-256 and P-384 arithmetic and RSA verification.
   - Verify ECDSA P-256 and P-384 signatures and RSA-PSS certificate
     signatures, including mixed RSA and EC certificate paths.
   - Support P-256 key exchange, HelloRetryRequest and cookies.

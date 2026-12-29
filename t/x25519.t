@@ -3,11 +3,13 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 
 use Test::More;
-use Perl::Pure::TLS::X25519 ();
+use Perl::Pure::TLS::Native ();
+
+my $native = Perl::Pure::TLS::Native->instance;
 
 my sub bytes ($hex) { return pack 'H*', $hex }
-my sub public_key ($private) { return Perl::Pure::TLS::X25519::public_key($private) }
-my sub shared ($private, $peer) { return Perl::Pure::TLS::X25519::shared_secret($private, $peer) }
+my sub public_key ($private) { return $native->x25519_public($private) }
+my sub shared ($private, $peer) { return $native->x25519($private, $peer) }
 
 # RFC 7748, section 5.2
 is unpack('H*', shared(
@@ -23,7 +25,7 @@ is unpack('H*', shared(
 my $base = "\x09" . "\0" x 31;
 is unpack('H*', public_key($base)),
     '422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079', 'one iteration';
-if ($ENV{EXTENDED_TESTING}) {
+{
     my ($k, $u) = ($base, $base);
     ($k, $u) = (shared($k, $u), $k) for 1 .. 1000;
     is unpack('H*', $k),
