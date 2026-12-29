@@ -11,3 +11,6 @@ bearssl/aes_x86ni_ctr.c
 bearssl/ghash_pclmul.c
 bearssl/ec_c25519_m62.c
 x25519.c
+bearssl/chacha20_ct.c
+bearssl/poly1305_ctmulq.c
+chacha.c

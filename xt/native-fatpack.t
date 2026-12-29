@@ -65,7 +65,7 @@ for my $mode ('--native', '--pure', '') {
     my $backend = $mode eq '--pure' ? 'perl' : 'native';
     my ($status, $body, $log) = get($mode, $server->url . 'large');
     is $status, 0, "$name GET succeeds" or diag $log;
-    like $log, qr/^AES-GCM and X25519: $backend$/m, "$name enables $backend";
+    like $log, qr/^TLS records and X25519: $backend$/m, "$name enables $backend";
     ok $body eq $expected, "$name returns only the 64 KiB binary body";
 }
 
@@ -90,7 +90,7 @@ is $server->requests, $before, 'no HTTP requests after failed verification';
     is $server->requests, $before, 'required native mode does not silently retry';
     ($status, $body, $log) = get('', $server->url . 'large', 1);
     is $status, 0, 'automatic mode works on unsupported CPUs' or diag $log;
-    like $log, qr/^AES-GCM and X25519: perl$/m, 'fall back to Perl at startup';
+    like $log, qr/^TLS records and X25519: perl$/m, 'fall back to Perl at startup';
     ok $body eq $expected, 'fallback returns the same binary body';
 }
 

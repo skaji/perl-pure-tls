@@ -43,11 +43,19 @@ sub offered_suites () { return map { $_->{id} } @suites }
 sub cipher_suite ($id) {
     for my $suite (@suites) {
         next unless $suite->{id} == $id;
-        my $crypto = Perl::Pure::TLS::Native::backend();
-        return $suite unless $crypto && ($id == 0x1301 || $id == 0x1302);
+        my $crypto = Perl::Pure::TLS::Native::backend() or return $suite;
         # Keep the implementation fixed for the lifetime of the connection.
-        my $native = { $suite->%*, seal => sub { $crypto->seal(@_) }, open => sub { $crypto->open(@_) } };
+        my $native = { $suite->%* };
         delete $native->@{qw(prepare batch_limit open_batch)};
+        if ($id == 0x1303) {
+            $native->{seal} = sub { $crypto->chacha_seal(@_) };
+            $native->{open} = sub { $crypto->chacha_open(@_) };
+        } elsif ($id == 0x1301 || $id == 0x1302) {
+            $native->{seal} = sub { $crypto->seal(@_) };
+            $native->{open} = sub { $crypto->open(@_) };
+        } else {
+            die "Unsupported native cipher suite";
+        }
         return $native;
     }
     die "Unsupported TLS cipher suite";

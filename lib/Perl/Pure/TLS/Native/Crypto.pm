@@ -36,23 +36,32 @@ sub new ($class, $mode = 'auto') {
     return bless { invoke => $invoke, dispatch => $dispatch }, $class;
 }
 
-my sub aesgcm ($self, $seal, $key, $nonce, $header, $data) {
+# The first byte selects a complete operation in native/tls.c.
+my sub record ($self, $algorithm, $seal, $key, $nonce, $header, $data) {
     for ($key, $nonce, $header, $data) {
-        die "AES-GCM requires byte strings" if !defined || ref || utf8::is_utf8($_);
+        die "$algorithm requires byte strings" if !defined || ref || utf8::is_utf8($_);
     }
-    die "Invalid AES-GCM key, nonce or header" unless (length($key) == 16 || length($key) == 32)
-        && length($nonce) == 12 && length($header) == 5;
+    die "Invalid $algorithm nonce or header" unless length($nonce) == 12 && length($header) == 5;
     my $size = length($data) - ($seal ? 0 : 16);
-    die "Invalid AES-GCM record size" unless $size >= 0 && $size <= 16385;
-    my $op = ord($self->{dispatch}) + (length($key) == 32 ? 2 : 0) + ($seal ? 4 : 0);
+    die "Invalid $algorithm record size" unless $size >= 0 && $size <= 16385;
+    my $op;
+    if ($algorithm eq 'AES-GCM') {
+        die "Invalid AES-GCM key" unless length($key) == 16 || length($key) == 32;
+        $op = ord($self->{dispatch}) + (length($key) == 32 ? 2 : 0) + ($seal ? 4 : 0);
+    } else {
+        die "Invalid ChaCha20-Poly1305 key" unless length($key) == 32;
+        $op = $seal ? 10 : 9;
+    }
     my $result = $self->{invoke}->(chr($op) . $key . $nonce . $header . $data);
-    die($seal ? "AES-GCM encryption failed" : "AES-GCM authentication failed") unless defined $result;
-    die "Invalid AES-GCM result length" unless length($result) == $size + ($seal ? 16 : 0);
+    die($seal ? "$algorithm encryption failed" : "$algorithm authentication failed") unless defined $result;
+    die "Invalid $algorithm result length" unless length($result) == $size + ($seal ? 16 : 0);
     return $result;
 }
 
-sub open ($self, @args) { return aesgcm($self, 0, @args) }
-sub seal ($self, @args) { return aesgcm($self, 1, @args) }
+sub open ($self, @args)        { return record($self, 'AES-GCM', 0, @args) }
+sub seal ($self, @args)        { return record($self, 'AES-GCM', 1, @args) }
+sub chacha_open ($self, @args) { return record($self, 'ChaCha20-Poly1305', 0, @args) }
+sub chacha_seal ($self, @args) { return record($self, 'ChaCha20-Poly1305', 1, @args) }
 
 sub x25519 ($self, $private, $peer) {
     for ($private, $peer) {
@@ -62,6 +71,38 @@ sub x25519 ($self, $private, $peer) {
     die "All-zero X25519 shared secret" unless defined $secret;
     die "Invalid X25519 result length" unless length($secret) == 32;
     return $secret;
+}
+
+sub self_test ($self) {
+    # RFC 8448 section 3, client close_notify, and the first two
+    # alternative-suite records from t/record.t (Node.js).
+    for my $case (
+        ['open', 'seal', "\1\0\x15", qw(
+            17422dda596ed5d9acd890e3c63f5051 5b78923dee08579033e523d8
+            1703030013 c9872760655666b74d7ff1153efd6db6d0b0e3
+        )],
+        ['open', 'seal', "payload\x17", qw(
+            6877d022f1c61d24ebb7487c16752d9a4798e40431c75b39320e537c90e23225
+            42822531a0fe88648fc09e9f 1703030018 385606507a6cd292f896a0c5291e4646cd0e8fd351493b1b
+        )],
+        ['chacha_open', 'chacha_seal', "payload\x17", qw(
+            2ffbc449e87844051c7768f61ffd8ad070830f01ec2c520ef65f08e8296dffa0
+            2f41c846a431a163814bcd71 1703030018 c2cf12926814def66b26eb9ed8de5c7a40e1ec1d5d7e6c7d
+        )],
+    ) {
+        my ($open, $seal, $plain, @hex) = $case->@*;
+        my ($key, $nonce, $header, $sealed) = map { pack 'H*', $_ } @hex;
+        die "Native record self-test failed" unless $self->$open($key, $nonce, $header, $sealed) eq $plain
+            && $self->$seal($key, $nonce, $header, $plain) eq $sealed;
+        vec($sealed, length($sealed) - 1, 8) ^= 1;
+        local $@;
+        eval { $self->$open($key, $nonce, $header, $sealed) };
+        die "Native authentication self-test failed" unless $@ =~ /authentication failed/;
+    }
+    # RFC 7748 section 5.2, one iteration.
+    my $base = "\x09" . "\0" x 31;
+    die "Native X25519 self-test failed" unless $self->x25519($base, $base)
+        eq pack('H*', '422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079');
 }
 
 1;

@@ -39,7 +39,8 @@ for my $pure ($aes, $aes256) {
     ok !$native->{prepare} && !$native->{open_batch}, 'no Perl key preparation or batches';
     ok $pure->{prepare} && $pure->{open_batch}, 'original suite left intact';
 }
-is cipher_suite(0x1303), $cha, 'ChaCha20-Poly1305 still uses Perl';
+isnt cipher_suite(0x1303)->{open}, $cha->{open}, 'ChaCha20-Poly1305 native receiver';
+isnt cipher_suite(0x1303)->{seal}, $cha->{seal}, 'ChaCha20-Poly1305 native writer';
 
 my $record = 'Perl::Pure::TLS::Record';
 my %v = Trace::load();

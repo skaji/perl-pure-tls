@@ -2,7 +2,8 @@
 
 [BearSSL](https://bearssl.org/) provides a small GCM implementation with
 separate CTR and GHASH backends. The same GCM code can use portable C or
-CPU instructions. Only the sources in [sources.txt](sources.txt) are built.
+CPU instructions. BearSSL also provides ChaCha20-Poly1305 and X25519.
+The [source list](sources.txt) identifies the files used by the build.
 The client needs neither a system copy of BearSSL nor OpenSSL. See the
 [X25519 notes](X25519.md) for key agreement and its separate upstream revision.
 
@@ -29,16 +30,30 @@ only if BearSSL accepts the entire tag. Authentication failure is final.
   loops. Without ASIMD or readable capabilities use Perl. Keep architecture-specific
   compiler options local to the accelerated functions.
 
+## ChaCha20-Poly1305
+
+The [adapter](chacha.h) takes a 32-byte key and the same nonce, header,
+data and tag layout as AES-256-GCM. It uses the portable ChaCha20
+implementation (`ct`) and Poly1305 with 64-bit multiplications producing
+128-bit results (`ctmulq`). Both run on the same targets as X25519
+without optional CPU instructions.
+
+BearSSL computes the tag and transforms the data in place. The adapter
+keeps these bytes private, compares the entire 16-byte tag when opening
+and returns no plaintext on failure. It clears the scratch buffer on
+both success and failure.
+
 ## Sources and licenses
 
 * [BearSSL 0.6 archive](https://www.bearssl.org/bearssl-0.6.tar.gz),
   SHA-256 `6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14`,
   tag `v0.6` at `8ef7680081c61b486622f2d983c0d3d21e83caad`.
-  The AES-GCM sources under `bearssl/` come from `src/aead`, `src/codec`,
-  `src/hash` and `src/symcipher`, with trailing whitespace removed.
+  The AES-GCM and ChaCha20-Poly1305 sources under `bearssl/` come from
+  `src/aead`, `src/codec`, `src/hash` and `src/symcipher`, with trailing
+  whitespace removed.
   These files still matched the upstream Git tree at
   `7bea48e5e850ab4cafbe68d3765cdaba13a86d6f`.
-  The local headers extract the declarations and byte codecs needed
+  The local headers extract declarations, byte codecs and integer helpers
   from `src/inner.h` and `inc/bearssl_{aead,block,hash}.h`. They supply
   private byte copy and fill loops, compiler settings and CPU checks.
   See the [MIT notice](bearssl/LICENSE).
@@ -54,8 +69,9 @@ Keep both license notices with the embedded code.
 
 BearSSL describes the release as beta and documents its
 [constant-time techniques](https://bearssl.org/constanttime.html).
-Portable GHASH assumes [fixed-time integer multiplication](https://bearssl.org/ctmul.html).
-The adapter wipes its scratch plaintext and top-level contexts. Additional
+Portable GHASH and Poly1305 assume
+[fixed-time integer multiplication](https://bearssl.org/ctmul.html).
+The adapters wipe scratch plaintext and the top-level AES contexts. Additional
 copies can remain in Perl scalars, registers and the stack. The bridge and
 adapter together use more than 32 KiB of stack per active call.
 We have no independent audit of this combination. Recheck generated code,
