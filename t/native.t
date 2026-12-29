@@ -42,4 +42,17 @@ my sub connect_client () {
     ok $native->enable, 'explicit enable overrides disable';
 }
 
+$native->disable;
+{
+    local @INC = (sub {
+        die "Can't locate $_[1]\n" if $_[1] eq 'Perl/Pure/Native.pm';
+        return;
+    }, @INC);
+    ok !$native->try_enable, 'Perl::Pure::Native is optional';
+    ok !connect_client()->{crypto}, 'use Perl without the native runtime';
+    eval { $native->enable };
+    like $@, qr{Perl/Pure/Native\.pm}, 'explicit enable identifies the missing dependency';
+    ok !exists $INC{'Perl/Pure/TLS/Native/Images.pm'}, 'skip TLS images without a loader';
+}
+
 done_testing;

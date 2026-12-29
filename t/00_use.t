@@ -20,4 +20,5 @@ Perl::Pure::TLS::Native->disable;
 ok !Perl::Pure::TLS::Native::for_connection(), 'disable before the first connection selects Perl';
 ok !exists $INC{'Perl/Pure/TLS/Native/Crypto.pm'}, 'disable skips the loader';
 ok !exists $INC{'Perl/Pure/TLS/Native/Images.pm'}, 'disable skips the images';
+ok !exists $INC{'Perl/Pure/Native.pm'}, 'disable skips the optional dependency';
 done_testing;

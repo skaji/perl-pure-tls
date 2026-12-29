@@ -1,9 +1,10 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
-  - Try bundled native AES-GCM, ChaCha20-Poly1305 and X25519 on the
-    first connection and use Perl if initialization fails. Support
-    explicit enable and disable for subsequent connections.
+  - Use optional Perl::Pure::Native v0.0.1 to load the bundled AES-GCM,
+    ChaCha20-Poly1305 and X25519 code. Try it on the first connection
+    and use Perl if initialization fails. Support explicit enable
+    and disable for subsequent connections.
   - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.
   - Open up to eight buffered AES-GCM records of 1 to 4 KiB together
     and reduce GHASH setup time for short transfers.

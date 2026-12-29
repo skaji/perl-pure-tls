@@ -24,21 +24,22 @@ die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
   . "       $0 batches [runs]\n"
   . "       $0 https [runs] [short|4|16|sizes]\n"
   . "       $0 download|ktls [runs] [short|4|16] [--file]\n"
-  . "       Add --native to download for native TLS records and X25519.\n"
+  . "       Add --native to records or download to require native acceleration.\n"
   . "       Add --no-reference to download to omit IO::Socket::SSL.\n"
   . "       $0 workers [runs] [both|4|16] [workers] [--file]\n"
   . "       Use --fixture PATH for a prebuilt HTTPS server.\n"
   . "       $0 memory [contexts] [bytes]\n"
     unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|batches|https|download|ktls|workers|memory)\z/
         && ($mode ne 'batches' || !defined $size)
-        && (!($native || $no_reference) || $mode eq 'download')
+        && (!$no_reference || $mode eq 'download')
+        && (!$native || $mode eq 'download' || $mode eq 'records')
         && (!$mirror || ($download && ($size // '') ne 'short'))
         && (!defined($fixture) || $download || $mode eq 'https')
         && $runs =~ /\A(?:0|[1-9][0-9]*)\z/ && ($runs || $mode eq 'memory')
         && (!defined($size) || ($mode eq 'workers' ? $size =~ /\A(?:both|4|16)\z/
             : $mode eq 'https' && $size eq 'sizes' ? 1
             : $mode eq 'https' || $download ? $size =~ /\A(?:short|4|16)\z/
-            : $size =~ /\A[1-9][0-9]*\z/ && $size <= 16624));
+            : $size =~ /\A[1-9][0-9]*\z/ && $size <= ($native ? 16385 : 16624)));
 
 undef $size if $mode eq 'workers' && ($size // '') eq 'both';
 $| = 1;
@@ -190,6 +191,8 @@ if ($native) {
     require Perl::Pure::TLS::Native;
     Perl::Pure::TLS::Native->enable;
     printf "Native TLS records and X25519 enabled in %.2f ms\n", (time - $start) * 1000;
+    # Select the suites after initialization, as a real connection would.
+    ($aes, $cha) = map { cipher_suite($_) } 0x1301, 0x1303;
 } elsif (Perl::Pure::TLS::Native->can('disable')) {
     # Also support earlier checkouts without automatic acceleration.
     Perl::Pure::TLS::Native->disable;
@@ -271,9 +274,9 @@ for my $len (@sizes) {
         measure('AES raw open', $len, 4, sub { $aes->{open}->($key, $nonce, $aad, $sealed) }, $check_plain);
         next if $mode eq 'raw';
     }
-    my $ctx = $class->new($key);
-    my $count = $len <= 4097 ? 32 : 8;
-    $ctx->open($nonce, $aad, $sealed) for 1 .. 9;
+    my $ctx = $aes->{prepare} ? $aes->{prepare}->($key) : $key;
+    my $count = $native ? 512 : $len <= 4097 ? 32 : 8;
+    $aes->{open}->($ctx, $nonce, $aad, $sealed) for 1 .. 9;
     if ($stages) {
         measure('AES first open', $len, 1, sub { $class->new($key)->open($nonce, $aad, $sealed) }, $check_plain);
         # Measure the two deferred GHASH setup thresholds separately.
@@ -296,8 +299,8 @@ for my $len (@sizes) {
     }
     if ($mode eq 'records' || $mode eq 'all') {
         my $other = $cha->{seal}->($cha_key, $nonce, $aad, $plain);
-        measure('AES warm seal', $len, $count, sub { $ctx->seal($nonce, $aad, $plain) }, $check_sealed);
-        measure('AES warm open', $len, $count, sub { $ctx->open($nonce, $aad, $sealed) }, $check_plain);
+        measure('AES warm seal', $len, $count, sub { $aes->{seal}->($ctx, $nonce, $aad, $plain) }, $check_sealed);
+        measure('AES warm open', $len, $count, sub { $aes->{open}->($ctx, $nonce, $aad, $sealed) }, $check_plain);
         measure('ChaCha20-Poly1305', $len, $count,
             sub { $cha->{open}->($cha_key, $nonce, $aad, $other) }, $check_plain);
     }
@@ -318,7 +321,7 @@ if (!defined($size) && ($mode eq 'records' || $mode eq 'all')) {
             my $aad = pack 'Cnn', 23, 0x0303, $len + 16;
             push @records, [$nonce, $aad, $suite->{seal}->($raw, $nonce, $aad, "\0" x $len)];
         }
-        measure($suite == $aes ? 'AES mixed open' : 'ChaCha mixed open', $total, 8, sub {
+        measure($suite == $aes ? 'AES mixed open' : 'ChaCha mixed open', $total, $native ? 128 : 8, sub {
             return join '', map { $suite->{open}->($ctx, $_->@*) } @records;
         }, sub ($result) { die "Wrong mixed output" unless $result eq "\0" x $total });
     }

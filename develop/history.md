@@ -1217,3 +1217,29 @@ The first two connections also served requests after the setting changed
 without switching their backend. The gzip-wrapped script passed the
 standalone tests on all three Perls. Continue checking the bridge on
 new Perl releases before expanding the ABI gate.
+
+## 2026-12-29 — Load TLS libraries through Perl::Pure::Native
+
+Replaced the private bridge and Linux loader with the optional
+[Perl::Pure::Native runtime](https://github.com/skaji/perl-pure-native/tree/e05d7346c259d7e80144dc42b84b44852ab9c1f5).
+Without it the first connection uses Perl. Explicit activation still
+reports the error and can retry. The fatpacked client includes the runtime
+and requires no CPAN installation on the target machine.
+
+The four TLS libraries now export only `pptls_transform`. A full record
+requires 16,401 output bytes including the inner type and tag. The C entry
+point rejects an undersized bridge during the startup self-test. The
+[build](build-native.pl) keeps the per-source compiler flags. The
+[packaging step](embed-native.pl) passes all four files to
+`perl-pure-native --image` and appends the two license notices.
+Apple Clang 21.0.0 and GCC 15.3.0 reproduced both architectures on their
+respective platforms. The checked-in images match the decoded CLI output.
+
+The offline suites passed with Perl 5.24, 5.34 and 5.44 on macOS arm64
+and 5.42 on Linux arm64. The bridge, client and record tests also passed
+on threaded and non-threaded builds of each stable series from 5.24
+through 5.44 on macOS arm64. The same standalone script ran on both
+systems. The [measurements](native.md#measurements) compare it with
+the integrated bridge at `1375d5e`. The 10 MiB download times were within
+2% of each other. On macOS a second library load added about 25 ms at
+startup. Recheck short-lived clients when changing the loader or packer.

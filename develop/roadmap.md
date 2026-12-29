@@ -90,11 +90,12 @@ meaning. Use the instance method to check the selected backend.
 ### Record performance
 
 The [native backend](native.md) includes four prebuilt images for record
-protection in all three suites and X25519. The first connection tries it
-automatically and falls back to Perl on initialization failure. Applications
-can require native support or disable it before connecting.
-Before enabling a new Perl release, test the bridge on both threaded and
-non-threaded builds and check the final binary's dependencies.
+protection in all three suites and X25519. Perl::Pure::Native provides
+the bridge and the packaging CLI. The first connection uses Perl if the
+module is missing or native initialization fails. Applications can require
+native support or disable it before connecting. When updating the bridge,
+check the full-size record tests on threaded and non-threaded builds and
+repeat the standalone HTTPS benchmarks.
 
 Use the [ChaCha20 benchmarks](README.md#benchmark-chacha20) to track
 block generation, Poly1305, authenticated decryption and loopback

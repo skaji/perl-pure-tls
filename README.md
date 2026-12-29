@@ -14,7 +14,7 @@ execution and does not check certificate revocation via CRLs or OCSP.
 You need Perl 5.24 or later and a current PEM file of trusted root
 certificates (a CA bundle).
 
-- On Unix the client uses only Perl core modules, including core XS modules.
+- On Unix the client works with only Perl core modules, including core XS modules.
   It reads random bytes from `/dev/urandom` and looks for a system CA bundle.
 - On Windows use Strawberry Perl. The client uses the bundled `Win32::API`
   to call [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)
@@ -23,9 +23,11 @@ certificates (a CA bundle).
 
 ## Native acceleration
 
-The first connection automatically tries the [bundled native code](develop/native.md)
-for AES-GCM, ChaCha20-Poly1305 and X25519 on Linux and macOS (amd64 and
-arm64). If loading or a startup self-test fails, the client uses Perl.
+Install [Perl::Pure::Native](https://github.com/skaji/perl-pure-native)
+v0.0.1 or later to use the [bundled native code](develop/native.md) for
+AES-GCM, ChaCha20-Poly1305 and X25519 on Linux and macOS (amd64 and arm64).
+The first connection tries this backend automatically. If the module is
+absent, loading fails or a startup self-test fails, the client uses Perl.
 The choice is made once per interpreter. Linux tries an anonymous memory
 file first. macOS and the Linux fallback use a temporary file under `/tmp`.
 
@@ -133,20 +135,20 @@ This project explores how far Perl alone can take a TLS 1.3 client.
 Speed is not a primary goal.
 
 With [native acceleration](#native-acceleration), Perl::Pure::TLS took
-**1.5 times as long** as IO::Socket::SSL to download a 10 MiB file over
-HTTPS on a reused connection and **2.2–2.7 times as long** on a new one.
-The pure Perl fallback took **15–22 times as long**.
+**1.5–1.6 times as long** as IO::Socket::SSL to download a 10 MiB file over
+HTTPS on a reused connection and **2.3–2.8 times as long** on a new one.
+The pure Perl fallback took **16–22 times as long**.
 
 | Server writes | Connection | IO::Socket::SSL | Native | Pure Perl |
 | --- | --- | ---: | ---: | ---: |
-| 4 KiB | New | 20.40 ms | 45.79 ms (2.2×) | 315.12 ms (15.4×) |
-| 4 KiB | Reused | 18.67 ms | 28.14 ms (1.5×) | 281.07 ms (15.1×) |
-| 16 KiB | New | 13.22 ms | 35.20 ms (2.7×) | 285.15 ms (21.6×) |
-| 16 KiB | Reused | 11.38 ms | 17.01 ms (1.5×) | 244.23 ms (21.5×) |
+| 4 KiB | New | 25.86 ms | 60.64 ms (2.3×) | 406.94 ms (15.7×) |
+| 4 KiB | Reused | 22.37 ms | 36.56 ms (1.6×) | 364.51 ms (16.3×) |
+| 16 KiB | New | 16.60 ms | 46.28 ms (2.8×) | 370.63 ms (22.3×) |
+| 16 KiB | Reused | 14.51 ms | 21.92 ms (1.5×) | 315.23 ms (21.7×) |
 
 Each time is the median of 27 [loopback downloads](develop/README.md#benchmark-aes-gcm)
-on an Apple M4 with Perl 5.44.0 and AES-128-GCM. Ratios are relative to
-IO::Socket::SSL. New connections include the TLS handshake and certificate
+on an Apple M2 with Perl 5.44.0 and AES-128-GCM. Ratios are relative to
+IO::Socket::SSL 2.099. New connections include the TLS handshake and certificate
 verification. All timings exclude [one-time native initialization](develop/native.md#measurements),
 which can outweigh the savings for a single small request.
 

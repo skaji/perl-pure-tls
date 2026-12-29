@@ -1,12 +1,15 @@
 #include <stdint.h>
-#include "bridge.h"
+#include <stddef.h>
 #include "crypto/aead.h"
 #include "crypto/chacha.h"
 #include "crypto/x25519.h"
 
-size_t transform(const unsigned char *in, size_t len, unsigned char *out, size_t capacity)
+__attribute__((visibility("default")))
+size_t pptls_transform(const unsigned char *in, size_t len, unsigned char *out, size_t capacity)
 {
-    if (!len) return SIZE_MAX;
+    /* Reject undersized bridges during the startup self-test, before
+     * a full-size outgoing record can exceed the available buffer. */
+    if (!len || capacity < 16384 + 1 + 16) return SIZE_MAX;
     unsigned op = *in++;
     len--;
     if (op == 8) {

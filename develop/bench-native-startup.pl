@@ -7,7 +7,7 @@ use lib 't/lib';
 use Loopback;
 
 my $runs = shift // 9;
-my $script = 'build/native-get.pl';
+my $script = 'native-build/native-get.pl';
 die "Usage: $0 [runs]\n" unless !@ARGV && $runs =~ /\A[1-9]\d*\z/;
 die "Build $script first\n" unless -f $script;
 my $server = Loopback->start($ENV{PURE_TLS_FIXTURE});

@@ -12,12 +12,12 @@ use Loopback;
 
 plan skip_all => 'Set PURE_TLS_TEST_NATIVE=1 to test the fatpacked script'
     unless $ENV{PURE_TLS_TEST_NATIVE};
-plan skip_all => 'Build native-get.pl first' unless -f 'build/native-get.pl';
+plan skip_all => 'Build native-get.pl first' unless -f 'native-build/native-get.pl';
 my $server = Loopback->start($ENV{PURE_TLS_FIXTURE});
 my $cwd = getcwd();
 my $dir = File::Temp->newdir;
 my $script = "$dir/native-get.pl";
-copy('build/native-get.pl', $script) or die "Copy script: $!";
+copy('native-build/native-get.pl', $script) or die "Copy script: $!";
 
 # Run the required-native case without site or vendor modules. Keep the
 # guard outside the directory containing the standalone script.

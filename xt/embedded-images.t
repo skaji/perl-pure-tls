@@ -20,6 +20,18 @@ for my $target (sort keys $images->%*) {
     my $bytes = uncompress(decode_base64($encoded));
     ok length($bytes), "decompress $target";
     is sha256_hex($bytes // ''), $digest, "verify $target";
+    ok index($bytes, "pptls_transform\0") >= 0, "$target has the TLS entry point";
+    ok index($bytes, 'bridge_v1_') < 0, "$target leaves the Perl bridge to Perl::Pure::Native";
+}
+
+open my $fh, '<', $INC{'Perl/Pure/TLS/Native/Images.pm'} or die "Read image module: $!";
+local $/;
+my $source = <$fh>;
+for my $name (qw(bearssl sse2neon)) {
+    open my $license, '<', "native/crypto/$name/LICENSE" or die "Read $name license: $!";
+    my $notice = <$license>;
+    $notice =~ s/^(?=.)/# /mg;
+    ok index($source, $notice) >= 0, "include the $name notice";
 }
 
 done_testing;

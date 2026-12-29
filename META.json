@@ -19,10 +19,7 @@
          "prereqs" : {
             "runtime" : {
                "requires" : {
-                  "Compress::Raw::Zlib" : "0",
-                  "Config" : "0",
-                  "DynaLoader" : "0",
-                  "File::Temp" : "0"
+                  "Perl::Pure::Native" : "v0.0.1"
                }
             }
          }
@@ -114,14 +111,8 @@
       "Perl::Pure::TLS::Native::Crypto" : {
          "file" : "lib/Perl/Pure/TLS/Native/Crypto.pm"
       },
-      "Perl::Pure::TLS::Native::Bridge" : {
-         "file" : "lib/Perl/Pure/TLS/Native/Bridge.pm"
-      },
       "Perl::Pure::TLS::Native::Images" : {
          "file" : "lib/Perl/Pure/TLS/Native/Images.pm"
-      },
-      "Perl::Pure::TLS::Native::Memfd" : {
-         "file" : "lib/Perl/Pure/TLS/Native/Memfd.pm"
       },
       "Perl::Pure::TLS::PKIX" : {
          "file" : "lib/Perl/Pure/TLS/PKIX.pm"

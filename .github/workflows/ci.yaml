@@ -19,6 +19,7 @@ on:
         default: false
 
 env:
+  PURE_NATIVE_REF: e05d7346c259d7e80144dc42b84b44852ab9c1f5
   HTTP_TINY_REF: 69445370b8271a617b367d2aec79ccc167d3f8c0
 
 jobs:
@@ -46,12 +47,25 @@ jobs:
           prove -Ihttp-tiny/lib -lr t xt
           cd http-tiny
           prove -I../lib -lr t
+      - &native-checkout
+        uses: actions/checkout@v7
+        with:
+          repository: skaji/perl-pure-native
+          ref: ${{ env.PURE_NATIVE_REF }}
+          path: perl-pure-native
+          persist-credentials: false
+      - &native-env
+        name: Use the pinned Perl::Pure::Native runtime and CLI
+        run: |
+          chmod +x perl-pure-native/script/perl-pure-native
+          echo "$GITHUB_WORKSPACE/perl-pure-native/script" >> "$GITHUB_PATH"
+          echo "PERL5LIB=$GITHUB_WORKSPACE/perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}" >> "$GITHUB_ENV"
       - name: Verify a standalone script with only Perl core at runtime
         run: |
           perl develop/build-native.pl
           perl develop/embed-native.pl linux-amd64
-          perl develop/fatpack-native.pl --use-build http-tiny/lib >build/native-get.pl
-          PURE_TLS_TEST_NATIVE=1 prove -Ibuild/lib -Ibuild/test -Ilib xt/native-*.t
+          perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
+          PURE_TLS_TEST_NATIVE=1 prove -Inative-build/lib -Ilib xt/native-*.t
   test-native:
     strategy:
       fail-fast: false
@@ -71,27 +85,27 @@ jobs:
         with:
           go-version: stable
           cache: false
+      - *native-checkout
+      - *native-env
       - name: Test the checked-in images with system Perl
         run: |
           /usr/bin/perl -V:version -V:archname
-          mkdir -p build
-          go build -o build/fixture develop/server.go
-          /usr/bin/perl develop/fatpack-native.pl http-tiny/lib >build/native-get.pl
-          PURE_TLS_FIXTURE=build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove xt/native-fatpack.t
+          mkdir -p native-build
+          go build -o native-build/fixture develop/server.go
+          /usr/bin/perl develop/fatpack-native.pl http-tiny/lib >native-build/native-get.pl
+          PURE_TLS_FIXTURE=native-build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Ilib xt/native-*.t
       - name: Rebuild and exercise the host image
         run: |
           /usr/bin/perl develop/build-native.pl
-          target=$(/usr/bin/perl -Ilib -MPerl::Pure::TLS::Native::Bridge -e 'print Perl::Pure::TLS::Native::Bridge::target()')
+          target=$(/usr/bin/perl -MPerl::Pure::Native -e 'print Perl::Pure::Native::target()')
           /usr/bin/perl develop/embed-native.pl "$target"
-          /usr/bin/perl develop/fatpack-native.pl --use-build http-tiny/lib >build/native-get.pl
-          PURE_TLS_FIXTURE=build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Ibuild/lib -Ibuild/test -Ilib xt/native-*.t
+          /usr/bin/perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
+          PURE_TLS_FIXTURE=native-build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Inative-build/lib -Ilib xt/native-*.t
       - uses: actions/upload-artifact@v7
         if: inputs.native_bundle
         with:
           name: images-${{ matrix.os }}
-          path: |
-            build/tls-*
-            build/reverse-*
+          path: native-build/tls-*
           if-no-files-found: error
           retention-days: 1
 
@@ -111,22 +125,24 @@ jobs:
           ref: ${{ env.HTTP_TINY_REF }}
           path: http-tiny
           persist-credentials: false
+      - *native-checkout
+      - *native-env
       - uses: actions/download-artifact@v8
         with:
           pattern: images-*
           merge-multiple: true
-          path: build
+          path: native-build
       - id: pack
         run: |
           perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64
-          perl develop/fatpack-native.pl --use-build http-tiny/lib >build/native-get.pl
-          digest=$(sha256sum build/native-get.pl | cut -d' ' -f1)
+          perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
+          digest=$(sha256sum native-build/native-get.pl | cut -d' ' -f1)
           echo "sha256=$digest" >>"$GITHUB_OUTPUT"
           echo "Experimental native-get.pl SHA-256 \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: native-get
-          path: build/native-get.pl
+          path: native-build/native-get.pl
           if-no-files-found: error
           retention-days: 7
 
@@ -144,7 +160,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: native-get
-          path: build
+          path: native-build
       - uses: actions/setup-go@v7
         if: runner.os == 'macOS'
         with:
@@ -154,10 +170,10 @@ jobs:
         env:
           SHA256: ${{ needs.pack-native.outputs.sha256 }}
         run: |
-          echo "$SHA256  build/native-get.pl" | shasum -a 256 -c -
-          /usr/bin/perl build/native-get.pl --native --check
-          go build -o build/fixture develop/server.go
-          PURE_TLS_FIXTURE=build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -v xt/native-fatpack.t
+          echo "$SHA256  native-build/native-get.pl" | shasum -a 256 -c -
+          /usr/bin/perl native-build/native-get.pl --native --check
+          go build -o native-build/fixture develop/server.go
+          PURE_TLS_FIXTURE=native-build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -v xt/native-fatpack.t
 
   test-macos:
     runs-on: macos-latest
@@ -208,6 +224,7 @@ jobs:
   release:
     needs:
       - test-linux
+      - test-native
       - test-macos
       - test-windows
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')

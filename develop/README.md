@@ -10,8 +10,8 @@ tests below.
   design questions and features we chose to defer.
 * The [development log](history.md) records past decisions, measurements
   and test environments. Each entry describes the code at that milestone.
-* The [native backend](native.md) is tried automatically on the first connection.
-  It includes a reusable byte bridge and precompiled record and key exchange code.
+* The [native backend](native.md) uses the optional Perl::Pure::Native
+  module to load precompiled record and key exchange code at first use.
 * The [agent workflow](agents.md) covers parallel implementation,
   independent tests and integration.
 
@@ -99,12 +99,14 @@ Run from the checkout root with the [HTTP::Tiny fork](https://github.com/skaji/H
 on the library path for HTTPS. The optional differential checks use Node.js.
 Neither tool is required by the AES-GCM module. The benchmark disables
 automatic acceleration so the Perl baseline stays comparable across
-releases. Use `download --native` to require the bundled backend.
+releases. Use `records --native` or `download --native` to require the
+bundled backend.
 
 ```sh
 perl -Ilib develop/bench-aesgcm.pl all 7
 perl -Ilib develop/bench-aesgcm.pl stages 7 4097
 perl -Ilib develop/bench-aesgcm.pl records 7
+perl -Ilib develop/bench-aesgcm.pl records 7 --native
 perl -Ilib develop/bench-aesgcm.pl batches 7
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5 sizes
@@ -124,7 +126,10 @@ perl -Ilib develop/check-aesgcm.pl all
 * `records` compares warmed contexts with ChaCha20-Poly1305. Omitting the
   byte count also exercises mixed lengths under one key. `all` runs
   `raw`, `stages` and `records`. Timings are medians after one discarded sample.
-  Fixed inputs and repeated nonces are for measurement only.
+  Add `--native` to `records` to time calls through Perl::Pure::Native,
+  including the byte-buffer copies. The maximum plaintext size is 16,385
+  bytes including the inner type. Fixed inputs and repeated nonces are
+  for measurement only.
 * `https` times the first GET on a new connection and later GETs on one
   verified connection. Append `short`, `4` or `16` to select one case.
   The latter two download 10 MiB with 4 or 16 KiB server writes. The

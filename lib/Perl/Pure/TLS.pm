@@ -221,11 +221,13 @@ may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
 
 =head1 NATIVE ACCELERATION
 
-The first connection tries the bundled native AES-GCM, ChaCha20-Poly1305
-and X25519 implementation. It supports compatible 64-bit Perls on Linux
-and macOS on amd64 and arm64. If loading or a startup self-test fails,
-the client uses Perl. It remembers the choice for this interpreter.
-Loading this module alone does not load any native image.
+Install L<Perl::Pure::Native> v0.0.1 or later to use the bundled native
+AES-GCM, ChaCha20-Poly1305 and X25519 implementation. It supports
+compatible 64-bit Perls on Linux and macOS on amd64 and arm64.
+The first connection tries this backend automatically. If the module
+is absent, loading fails or a startup self-test fails, the client uses
+Perl. It remembers the choice for this interpreter. Loading this module
+alone does not load any native image.
 
 To override the default, call one of these methods before connecting.
 
