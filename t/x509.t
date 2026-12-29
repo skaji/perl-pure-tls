@@ -119,12 +119,24 @@ for my $role (qw(leaf issuer root)) {
     rejects "enforce distrust on $role SPKI", $error;
 }
 
+$der{trailing} = $der{root} . 'x';
+rejects 'matching subject still requires valid DER', qr/No supported trust anchors/,
+    ca => bundle('trailing', 'trailing');
+ok verify(ca => bundle('alternate', 'pathlen0', 'root')), 'try every same-subject root';
+
 my $both = bundle('both', 'ec-root', 'root');
 {
     no warnings 'redefine';
     my $points = 0;
+    my $keys = 0;
+    my $check = \&Perl::Standalone::TLS::Distrust::check_spki;
+    local *Perl::Standalone::TLS::Distrust::check_spki = sub ($bytes) {
+        ++$keys;
+        return $check->($bytes);
+    };
     local *Perl::Standalone::TLS::EC::public_key = sub { ++$points; die "Unexpected EC operation\n" };
     ok verify(ca => $both), 'RSA chain in a mixed CA bundle';
+    is $keys, 3, 'parse keys only for the leaf, intermediate and matching root';
     is $points, 0, 'unrelated EC roots need no point validation';
 }
 

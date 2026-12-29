@@ -246,7 +246,21 @@ my sub certificate ($bytes, $anchor = 0) {
     return $cert;
 }
 
-my sub read_roots ($path) {
+# Only a peer certificate can be the child of a trust anchor. Compare
+# the raw Name bytes just as _build_path does. This is only a filter:
+# every candidate still goes through the full certificate parser.
+my sub root_subject ($bytes) {
+    my $tbs = Perl::Standalone::TLS::DER->new($bytes)->sequence->sequence;
+    $tbs->take(0xa0);  # version (only v3 is supported)
+    $tbs->take(2);     # serialNumber
+    $tbs->take(0x30);  # signature
+    $tbs->take(0x30);  # issuer
+    $tbs->take(0x30);  # validity
+    return $tbs->take(0x30);
+}
+
+my sub read_roots ($path, @peers) {
+    my %wanted = map { $_->{issuer} => 1 } @peers;
     die "A CA bundle file is required\n" unless defined($path) && !ref($path) && length($path);
     open my $fh, '<:raw', $path or die "Cannot open CA bundle: $!\n";
     my $pem = '';
@@ -259,6 +273,7 @@ my sub read_roots ($path) {
     close $fh or die "Cannot close CA bundle: $!\n";
 
     my %roots;
+    my $unrelated = 0;
     while ($pem =~ m{^-----BEGIN CERTIFICATE-----[ \t]*\r?\n([A-Za-z0-9+/=\r\n \t]+)^-----END CERTIFICATE-----[ \t]*\r?$}mg) {
         my $base64 = $1;
         $base64 =~ s/\s+//g;
@@ -266,11 +281,17 @@ my sub read_roots ($path) {
         my $bytes = decode_base64($base64);
         next unless encode_base64($bytes, '') eq $base64;
         # Bundles may contain unsupported algorithms and legacy CAs.
+        my $subject = eval { root_subject($bytes) };
+        next unless defined $subject;
+        unless ($wanted{$subject}) {
+            $unrelated = 1;
+            next;
+        }
         my $cert = eval { certificate($bytes, 1) };
         next unless $cert && $cert->{ca};
         push $roots{$cert->{subject}}->@*, $cert;
     }
-    die "No supported trust anchors in CA bundle\n" unless keys %roots;
+    die "No supported trust anchors in CA bundle\n" unless keys %roots || $unrelated;
     return \%roots;
 }
 
@@ -342,7 +363,7 @@ sub verify_chain ($chain, $hostname, $ca_file, $epoch) {
     die "Server key usage does not allow digital signatures\n"
         if defined($leaf->{usage}) && !($leaf->{usage} & 128);
     Perl::Standalone::TLS::PKIX::check_identity($leaf->{names}, $hostname);
-    my $issuers = read_roots($ca_file);
+    my $issuers = read_roots($ca_file, $leaf, @others);
     push $issuers->{$_->{subject}}->@*, $_ for @others;
     _build_path([$leaf], {
         now => $epoch, issuers => $issuers, comparisons => 100000, attempts => 32,
