@@ -111,6 +111,17 @@ cannot be used. TLS 1.2, resumption, 0-RTT and HTTP/2 are outside this profile.
 Some otherwise valid sites will fail to connect. The client never falls
 back to another implementation or to unverified HTTPS.
 
+## Performance
+
+This project explores how far Perl alone can take a TLS 1.3 client.
+Speed is not a primary goal.
+
+In a [loopback benchmark](develop/README.md#benchmark-aes-gcm) on an Apple M4
+with Perl 5.44.0, downloading a 10 MiB file over HTTPS with Perl::Pure::TLS
+took about **16 times as long as with IO::Socket::SSL** for 4 KiB server
+writes and **22 times as long** for 16 KiB writes. Both clients used
+AES-128-GCM. The ratios were similar for new and reused connections.
+
 ## Tests
 
 Run `prove -lr t` from the root of the perl-pure-tls checkout. These tests
