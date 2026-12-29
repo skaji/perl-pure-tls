@@ -354,12 +354,12 @@ Each call copied four words out of an array and wrote them back. Keep all
 16 words in lexical scalars and inline the eight quarter rounds inside
 the ten-iteration loop. Each generated line pairs the XOR of the new sum
 with its rotation. The checked-in code comes from
-[one quarter-round template](generate-chacha20.pl).
+[one quarter-round template](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/generate-chacha20.pl).
 
 ### Measurements
 
 On macOS arm64 with Perl 5.44.0 and Go 1.27.5, the
-[benchmark](README.md#benchmark-chacha20) gave these medians after one
+[benchmark](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/README.md#benchmark-chacha20) gave these medians after one
 warm-up. The baseline is b6e7e5f, which exposes the original functions
 under private names for measurement. The first three rows used seven
 samples each and the download used three.
@@ -425,7 +425,7 @@ Use five 26-bit limbs on Perls with 64-bit integers. This reduces the
 number of limb products per block from 100 to 25. The implementation
 folds high products into the low limbs, uses a fixed carry sequence and
 packs the tag in four words. The intermediate bounds are documented in
-[ChaCha20Poly1305.pm](../lib/Perl/Pure/TLS/ChaCha20Poly1305.pm).
+[ChaCha20Poly1305.pm](https://github.com/skaji/perl-pure-tls/blob/bff53c1/lib/Perl/Pure/TLS/ChaCha20Poly1305.pm).
 The existing 13-bit implementation remains the fallback for 32-bit
 integers. The choice depends on Perl's integer width, not pointer size.
 
@@ -433,7 +433,7 @@ integers. The choice depends on Perl's integer width, not pointer size.
 
 Compared 16891c7 (old implementation with the new benchmark) and
 9690533 on macOS arm64 with Perl 5.44.0 and Go 1.27.5. Used the
-[benchmark commands](README.md#benchmark-chacha20) with one warm-up
+[benchmark commands](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/README.md#benchmark-chacha20) with one warm-up
 and medians of seven samples for the primitives and three for HTTPS.
 
 | Workload | Before | After | Speedup |
@@ -473,7 +473,7 @@ versions ran separately from the comparison above.
 
 ### Correctness checks
 
-* The [Math::BigInt reference](../t/poly1305.t) covers all final block
+* The [Math::BigInt reference](https://github.com/skaji/perl-pure-tls/blob/bff53c1/t/poly1305.t) covers all final block
   lengths, maximal clamped coefficients, pad overflow and a carry that
   leaves the second limb at exactly 2^26 before final reduction.
 * On macOS Perl 5.24.4 and 5.44.0, 10,000 deterministic inputs matched
@@ -517,7 +517,7 @@ public counters are cached.
 
 ### Measurements
 
-Used the [benchmark](README.md#benchmark-chacha20) on macOS arm64 with
+Used the [benchmark](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/README.md#benchmark-chacha20) on macOS arm64 with
 Perl 5.44.0 and Go 1.27.5. The old code was dfdd370 with the same scalar
 implementation as e63e32b. The new implementation was 88f313a.
 After one warm-up the primitive timings use seven samples and the
@@ -589,7 +589,7 @@ encrypting 16624 bytes 50 times, median peak process RSS reported by
 
 A pure Perl prototype outperformed ChaCha20-Poly1305 on repeated large
 downloads by reusing work across records under the same traffic key.
-At 751624a the [existing AES-GCM code](../lib/Perl/Pure/TLS/AESGCM.pm)
+At 751624a the [existing AES-GCM code](https://github.com/skaji/perl-pure-tls/blob/bff53c1/lib/Perl/Pure/TLS/AESGCM.pm)
 took about 20 times as long as ChaCha20-Poly1305 to open 4097 bytes.
 The prototype ran outside the checkout. The client still offers
 ChaCha20-Poly1305 first.
@@ -598,7 +598,7 @@ ChaCha20-Poly1305 first.
 
 Measured on macOS arm64 with 64-bit Perl 5.44.0, Go 1.27.5 and the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0).
-The [loopback benchmark](README.md#benchmark-chacha20) checked the 10 MiB
+The [loopback benchmark](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/README.md#benchmark-chacha20) checked the 10 MiB
 body and connection reuse. The table shows medians of five downloads.
 An untimed warm-up included the per-key setup. The 4 KiB run used the
 original Go server. A temporary copy changed 2560 writes of 4 KiB to
@@ -696,7 +696,7 @@ requests remain open. See the [next experiments](roadmap.md#record-performance).
 ## 2026-12-29 — Reusable AES-GCM contexts
 
 [Record](../lib/Perl/Pure/TLS/Record.pm) now prepares one
-[AES-GCM context](../lib/Perl/Pure/TLS/AESGCM.pm) per traffic key.
+[AES-GCM context](https://github.com/skaji/perl-pure-tls/blob/bff53c1/lib/Perl/Pure/TLS/AESGCM.pm) per traffic key.
 The reader and writer never share one. Replacing a record on KeyUpdate
 releases the old context. Calling `seal` or `open` with a byte-string key
 still works and creates a fresh context for that call. Both AES key
@@ -739,7 +739,7 @@ sizes use this implementation. The client still offers ChaCha20 first.
 
 Apple M2, macOS arm64, 64-bit Perl 5.44.0, Go 1.27.5 and the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0).
-See the [benchmark commands](README.md#benchmark-aes-gcm). All sizes
+See the [benchmark commands](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/README.md#benchmark-aes-gcm). All sizes
 below exclude the authentication tag. The old implementation at
 `cea7da1` expanded the key on every call.
 
@@ -1209,7 +1209,7 @@ record processing and KeyUpdate. The benchmarks explicitly select Perl
 for the baseline.
 
 The offline suites passed on macOS arm64 with Perl 5.24 and 5.44 and on
-Linux arm64 with Perl 5.42. The [backend selection test](../xt/native-client.t)
+Linux arm64 with Perl 5.42. The [backend selection test](https://github.com/skaji/perl-pure-tls/blob/bff53c1/xt/native-client.t)
 also passed on threaded and non-threaded builds of each stable Perl series
 from 5.24 to 5.44 on macOS arm64. A loopback HTTP::Tiny check opened three
 connections in turn with automatic selection, `disable` and `enable`.
@@ -1239,7 +1239,7 @@ The offline suites passed with Perl 5.24, 5.34 and 5.44 on macOS arm64
 and 5.42 on Linux arm64. The bridge, client and record tests also passed
 on threaded and non-threaded builds of each stable series from 5.24
 through 5.44 on macOS arm64. The same standalone script ran on both
-systems. The [measurements](native.md#measurements) compare it with
+systems. The [measurements](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/native.md#measurements) compare it with
 the integrated bridge at `1375d5e`. The 10 MiB download times were within
 2% of each other. On macOS a second library load added about 25 ms at
 startup. Recheck short-lived clients when changing the loader or packer.
@@ -1265,7 +1265,36 @@ and [5.42.0](https://github.com/skaji/perl-pure-tls/actions/runs/52499226975/job
 The latter also rebuilt the DLL with MinGW-w64 GCC 15.2.0 and tested
 that build. The standalone tests cover verified loopback HTTPS, required
 and automatic native mode, fallback on an unsupported Perl ABI and cleanup
-of temporary files. The [Windows measurements](native.md#windows-amd64)
+of temporary files. The [Windows measurements](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/native.md#windows-amd64)
 use the same five-target script packed on Linux and macOS. Test future
 updates with both compilers and rerun the five-target bundle workflow
 when changing the image format.
+
+## 2026-12-29 — Require native record protection and X25519
+
+The five [bundled libraries](native.md) now cover all supported targets.
+Removed the parallel Perl implementations of AES-GCM, ChaCha20-Poly1305
+and X25519, along with their generators, dispatch switches and batch
+processing. Perl::Pure::Native v0.0.1 is a runtime dependency. The first
+connection must pass the startup checks before sending ClientHello.
+The protocol, certificate checks and P-256 key exchange remain in Perl.
+
+The [record checker](check-aead.pl) matched Node.js at every input length
+from 0 through 16,385 for all three suites. The offline tests use fixed
+expectations, including full records, key changes and the 1,000-step
+RFC 7748 vector. The [Linux experiment](https://github.com/skaji/github-actions-playground/actions/runs/52502484892)
+also passed with kTLS receive, rekeying and Unix workers.
+
+The offline suites passed on macOS arm64 with Perl 5.24, 5.34 and 5.44
+and on Linux arm64 with Perl 5.42. Focused handshake and record tests
+passed on threaded and non-threaded macOS builds of each stable series
+from 5.24 through 5.44. [CI](https://github.com/skaji/perl-pure-tls/actions/runs/52502360247)
+also verified Linux amd64 and arm64, Intel macOS and Strawberry Perl
+5.24.4 and 5.42.0 on Windows amd64. Local installations from the
+archives worked with both cpm static install and Module::Build::Tiny.
+
+The standalone client shrank by 58,764 bytes with all five targets
+included. See [startup and size](native.md#measurements) and the
+[download benchmark](../README.md#performance). A fresh process still
+pays for two library loads. Include this cost when evaluating small
+transfers and repeat the standalone tests when changing the loader.

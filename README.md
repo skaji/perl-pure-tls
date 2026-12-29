@@ -1,9 +1,10 @@
 # Perl::Pure::TLS
 
-Perl::Pure::TLS is an experimental TLS 1.3 client written in Perl. It lets
-you make verified HTTPS requests over HTTP/1.1 without installing OpenSSL,
-IO::Socket::SSL or Net::SSLeay. You can use it with a fork of HTTP::Tiny
-or wrap a connected TCP socket yourself.
+Perl::Pure::TLS is an experimental TLS 1.3 client for Perl. You can make
+verified HTTP/1.1 requests with a fork of HTTP::Tiny or wrap a connected
+TCP socket yourself. The client ships precompiled code for AES-GCM,
+ChaCha20-Poly1305 and X25519. It runs without a compiler, OpenSSL,
+IO::Socket::SSL or Net::SSLeay.
 
 **For experiments only.** Do not use this client to protect sensitive data.
 It has not had an independent security audit, cannot guarantee constant-time
@@ -11,52 +12,35 @@ execution and does not check certificate revocation via CRLs or OCSP.
 
 ## Requirements
 
-You need Perl 5.24 or later and a current PEM file of trusted root
-certificates (a CA bundle).
+You need a compatible 64-bit Perl 5.24 or later,
+[Perl::Pure::Native](https://github.com/skaji/perl-pure-native) v0.0.1
+or later and a current PEM bundle of trusted root certificates.
 
-- On Unix the client works with only Perl core modules, including core XS modules.
-  It reads random bytes from `/dev/urandom` and looks for a system CA bundle.
-- On Windows use Strawberry Perl. The client uses the bundled `Win32::API`
-  to call [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)
-  and reads the CA bundle from `Mozilla::CA`. It does not use the Windows
+- On **Linux and macOS** (amd64 or arm64), the client reads random bytes
+  from `/dev/urandom` and looks for a system CA bundle.
+- On **Windows** (amd64), use 64-bit Strawberry Perl. It includes
+  `Win32::API` for [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)
+  and `Mozilla::CA` for trusted roots. The client does not use the Windows
   certificate store.
 
-## Native acceleration
-
-Install [Perl::Pure::Native](https://github.com/skaji/perl-pure-native)
-v0.0.1 or later to use the [bundled native code](develop/native.md) for
-AES-GCM, ChaCha20-Poly1305 and X25519 on Linux and macOS (amd64 and arm64)
-or with 64-bit Strawberry Perl on Windows (amd64).
-The first connection tries this backend automatically. If the module is
-absent, loading fails or a startup self-test fails, the client uses Perl.
-The choice is made once per interpreter. Linux tries an anonymous memory
-file first. macOS and the Linux fallback use a temporary file under `/tmp`.
-On Windows the loader writes the bridge and TLS DLLs to temporary
-directories and removes them on normal interpreter shutdown.
-
-To override the default, choose one of these calls before connecting.
-
-```perl
-use Perl::Pure::TLS::Native;
-Perl::Pure::TLS::Native->disable;  # Skip native initialization and use Perl
-# Perl::Pure::TLS::Native->enable; # Require native support or die
-```
-
-`try_enable` lets you probe early or retry explicitly and returns true on
-success. Changes affect new connections only, including when using the
-HTTP::Tiny fork. Reusing a connection keeps its original backend.
+The first connection loads the [bundled libraries](develop/native.md#initialization)
+and runs self-tests before sending ClientHello. An unsupported platform,
+a loading error or a failed self-test stops the connection. Later connections
+reuse the tested code. Perl handles the handshake, certificate verification
+and P-256 key exchange.
 
 ## Try it with HTTP::Tiny
 
 The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) adds the
 `SSL_backend` option. Start in an empty directory and run these commands
-in a Unix shell or PowerShell. The two `-I` options load the checkouts
-for this command only. Neither module needs to be installed.
+in a Unix shell or PowerShell. The `-I` options load the three checkouts
+for this command only.
 
 ```sh
 git clone https://github.com/skaji/perl-pure-tls.git
+git clone https://github.com/skaji/perl-pure-native.git
 git clone https://github.com/skaji/HTTP-Tiny.git
-perl -Iperl-pure-tls/lib -IHTTP-Tiny/lib perl-pure-tls/eg/get.pl
+perl -Iperl-pure-native/lib -Iperl-pure-tls/lib -IHTTP-Tiny/lib perl-pure-tls/eg/get.pl
 ```
 
 The [example](eg/get.pl) sends an HTTPS GET request to each host and
@@ -69,7 +53,7 @@ www.google.com 200 OK
 
 ## Use it in a program
 
-Keep both `lib` directories on Perl's search path, as in the example above.
+Keep the three `lib` directories on Perl's search path, as in the example above.
 The fork defaults to IO::Socket::SSL, so select Perl::Pure::TLS explicitly.
 Check for `SSL_backend` first because the HTTP::Tiny bundled with Perl may
 silently ignore an unknown option.
@@ -99,7 +83,7 @@ An unreadable configured file is an error.
 
 To use TLS without HTTP::Tiny, pass a connected TCP socket and the original
 hostname to `Perl::Pure::TLS->connect`. The caller owns the socket and must
-close it. See the [socket example and API](lib/Perl/Pure/TLS.pm#L180) or
+close it. See the [socket example and API](lib/Perl/Pure/TLS.pm#L190) or
 run `perldoc -F lib/Perl/Pure/TLS.pm` from the perl-pure-tls checkout.
 
 ## Supported profile
@@ -134,30 +118,28 @@ a failed authentication with another backend or disables verification.
 
 ## Performance
 
-This project explores how far Perl alone can take a TLS 1.3 client.
-Speed is not a primary goal.
+On an Apple M2, downloading 10 MiB over a reused connection took
+**1.3–1.5 times as long** as IO::Socket::SSL. On a new connection,
+including the TLS handshake and certificate verification, it took
+**2.1–2.8 times as long**.
 
-With [native acceleration](#native-acceleration), Perl::Pure::TLS took
-**1.5–1.6 times as long** as IO::Socket::SSL to download a 10 MiB file over
-HTTPS on a reused connection and **2.3–2.8 times as long** on a new one.
-The pure Perl fallback took **16–22 times as long**.
+| Server writes | Connection | IO::Socket::SSL | Perl::Pure::TLS |
+| --- | --- | ---: | ---: |
+| 4 KiB | New | 25.97 ms | 54.51 ms (2.1×) |
+| 4 KiB | Reused | 23.27 ms | 30.59 ms (1.3×) |
+| 16 KiB | New | 16.97 ms | 46.83 ms (2.8×) |
+| 16 KiB | Reused | 14.47 ms | 21.77 ms (1.5×) |
 
-| Server writes | Connection | IO::Socket::SSL | Native | Pure Perl |
-| --- | --- | ---: | ---: | ---: |
-| 4 KiB | New | 25.86 ms | 60.64 ms (2.3×) | 406.94 ms (15.7×) |
-| 4 KiB | Reused | 22.37 ms | 36.56 ms (1.6×) | 364.51 ms (16.3×) |
-| 16 KiB | New | 16.60 ms | 46.28 ms (2.8×) | 370.63 ms (22.3×) |
-| 16 KiB | Reused | 14.51 ms | 21.92 ms (1.5×) | 315.23 ms (21.7×) |
-
-Each time is the median of 27 [loopback downloads](develop/README.md#benchmark-aes-gcm)
-on an Apple M2 with Perl 5.44.0 and AES-128-GCM. Ratios are relative to
-IO::Socket::SSL 2.099. New connections include the TLS handshake and certificate
-verification. All timings exclude [one-time native initialization](develop/native.md#measurements),
-which can outweigh the savings for a single small request.
+Each time is the median of 27 [loopback downloads](develop/README.md#benchmark-tls-records-and-https)
+to a temporary file on macOS with Perl 5.44.0, AES-128-GCM and
+IO::Socket::SSL 2.099 as the reference. All timings exclude
+[one-time initialization](develop/native.md#measurements), which can
+dominate a single small request.
 
 ## Tests
 
-Run `prove -lr t` from the root of the perl-pure-tls checkout. These tests
+From the perl-pure-tls checkout, run `prove -I../perl-pure-native/lib -lr t`.
+If Perl::Pure::Native is installed, `prove -lr t` is enough. These tests
 stay offline and work without the HTTP::Tiny fork. With Go 1.18 or later
 on your PATH, they also start a temporary HTTPS server on the loopback
 interface. The test vectors and certificate fixtures run without Go.

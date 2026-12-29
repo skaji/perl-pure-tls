@@ -14,8 +14,9 @@ the [working agreement](README.md) for development conventions.
 | Milestone | Implementation | Evidence |
 | --- | --- | --- |
 | SHA-256 and SHA-384 key schedules | HKDF and KeySchedule | RFC 5869, RFC 8448, OpenSSL and Python expectations in `t/hkdf.t` and `t/key-schedule.t` |
-| Key exchange | X25519 and P-256 | RFC 7748 and RFC 5903 vectors in `t/x25519.t` and `t/ec.t`, P-256-only Go server |
-| Record protection | AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 | NIST and RFC 8439 vectors, Node.js records before and after key updates, 64-bit sequence boundaries in `t/record.t`, mixed sizes and key changes in `t/aesgcm-context.t` |
+| Key exchange | Native X25519 and P-256 in Perl | RFC 7748 and RFC 5903 vectors in `t/x25519.t` and `t/ec.t`, P-256-only Go server |
+| Record protection | Native AES-128-GCM, AES-256-GCM and ChaCha20-Poly1305 | RFC 8448 and Node.js expectations in `t/aead.t` and `t/record.t`, mixed sizes, sequence boundaries and key changes in `t/record-stream.t` |
+| Native runtime | Perl::Pure::Native and five bundled libraries | Startup failures in `t/native.t`, image contents in `xt/embedded-images.t` and standalone HTTPS in `xt/native-fatpack.t` |
 | Handshake | Client, CipherSuite and Wire | Retry with cookie, requested group, transcript replacement, optional CertificateRequest, fragmentation and order in `t/retry.t` and `t/client.t` |
 | Server authentication | DER, X509, PKIX, RSA and EC | RFC 6979 signatures, mixed Go certificate chains, invalid signatures, DER and identity tests |
 | Distrust | Distrust and X509 | Eight original eMudhra SPKIs in `t/distrust.t`, checks on all certificate roles in `t/x509.t` |
@@ -78,10 +79,9 @@ meaning. Use the instance method to check the selected backend.
 3. **Resource limits and portability.** Check the bounds on fragmented
    messages, candidate paths and name comparisons. The socket deadline
    covers I/O and cannot interrupt CPU work. Exercise a slow peer and
-   expensive certificate processing separately. The i686 QEMU run covered
-   ChaCha20-Poly1305 and record tests with 32-bit integers. Extend that
-   coverage to the rest of the client. Check `perl -V:ivsize -V:ptrsize`
-   since the previous armhf run had 32-bit pointers and 64-bit integers.
+   expensive certificate processing separately. Check new Perl ABIs
+   against the [supported targets](../README.md#requirements) and verify
+   that incompatible builds fail before sending ClientHello.
 4. **Cryptographic review.** Independent review of secret-dependent control
    flow, memory access and Perl numeric conversions is still needed. Test
    vectors and successful handshakes establish interoperability. They
@@ -89,33 +89,19 @@ meaning. Use the instance method to check the selected backend.
 
 ### Record performance
 
-The [native backend](native.md) includes five prebuilt images for record
-protection in all three suites and X25519. Perl::Pure::Native provides
-the bridge and the packaging CLI. The first connection uses Perl if the
-module is missing or native initialization fails. Applications can require
-native support or disable it before connecting. When updating the bridge,
-check the full-size record tests on threaded and non-threaded builds and
-repeat the standalone HTTPS benchmarks.
+The [bundled libraries](native.md) protect records for all three suites
+and handle X25519. Perl::Pure::Native supplies the bridge and packaging
+CLI. The client offers AES-128-GCM first. The server can choose any
+offered suite.
 
-Use the [ChaCha20 benchmarks](README.md#benchmark-chacha20) to track
-block generation, Poly1305, authenticated decryption and loopback
-downloads separately. The [bitsliced implementation](history.md#2026-12-28--bitsliced-chacha20)
-brought ChaCha20 and Poly1305 to about 55% and 40% of a local 10 MiB
-download respectively. Check both costs and peak memory before adding
-further complexity. Include short records, sizes just above batch
-boundaries and both Perl integer widths in future comparisons.
-
-The [AES-GCM implementation](history.md#2026-12-29--reusable-aes-gcm-contexts)
-uses packed AES counters and a bounded [tiled GHASH table](history.md#2026-12-29--faster-aes-rounds-and-tiled-ghash)
-per traffic direction. Run the [AES-GCM benchmarks](README.md#benchmark-aes-gcm)
-before changing the cipher order. AES-128-GCM comes first for its throughput
-on large responses. The server can choose any offered suite.
-
-1. Measure the break-even transfer size across new and reused connections.
-   Include the fourth and ninth records to capture deferred table setup,
-   and changes in record size after the first table has been built.
-2. Investigate reducing GHASH setup latency and peak memory while retaining
-   arbitrary lengths, fixed cache bounds and independent KeyUpdate state.
+1. Use the [record and HTTPS benchmarks](README.md#benchmark-tls-records-and-https)
+   to measure short records, full-size transfers and new and reused
+   connections. Include the [process startup cost](native.md#measurements)
+   for short-lived commands.
+2. When updating the bridge, repeat the independent record checks on
+   threaded and non-threaded builds. Exercise both portable and hardware
+   AES paths and confirm a full-size sealed record fits the 16,401-byte
+   output buffer.
 3. Keep the [Linux kTLS experiment](README.md#linux-ktls-experiment)
    opt-in until fragmented KeyUpdate and visibility of buffered ciphertext
    have a reliable solution across supported kernels.
@@ -124,9 +110,6 @@ on large responses. The server can choose any offered suite.
    retained memory and key lifetime before considering any integration.
    Check both file downloads and in-memory responses. The latter can
    retain freed allocator pages across samples on macOS.
-5. Keep comparing against independent vectors on both integer widths.
-   Review timing behavior separately. Passing functional tests does not
-   establish constant-time execution in Perl.
 
 ### Trust and revocation
 

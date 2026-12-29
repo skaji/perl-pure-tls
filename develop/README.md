@@ -10,33 +10,33 @@ tests below.
   design questions and features we chose to defer.
 * The [development log](history.md) records past decisions, measurements
   and test environments. Each entry describes the code at that milestone.
-* The [native backend](native.md) uses the optional Perl::Pure::Native
-  module to load precompiled record and key exchange code at first use.
+* The [native code guide](native.md) covers the required Perl::Pure::Native
+  runtime, rebuilding the libraries and packaging a standalone script.
 * The [agent workflow](agents.md) covers parallel implementation,
   independent tests and integration.
 
 Use a Git checkout for development. The distribution archive excludes
 `develop/`, `eg/`, `native/` and `xt/`.
 
-## Scope of pure Perl
+## Runtime dependencies
 
-On Unix, the TLS client must run with only the modules shipped with Perl 5.24.
-On native Windows (`MSWin32`), modules bundled with Strawberry Perl are also
-allowed. Load `Win32::API` only for Windows entropy and `Mozilla::CA` only
-when Windows needs a default root bundle.
-Core modules may use XS. Use the APIs available in the bundled versions.
-For example, use `Digest::SHA` for hashing and HMAC, `Math::BigInt` for
-integer arithmetic, `MIME::Base64` for PEM decoding and `Socket` for networking.
-Do not require optional accelerators, custom XS, external commands or a
-separately installed TLS library at runtime.
+The TLS client needs Perl 5.24 or later and
+[Perl::Pure::Native](https://github.com/skaji/perl-pure-native) v0.0.1
+or later on a [supported platform](../README.md#requirements). The
+[standalone script](native.md#pack-the-checked-in-images) bundles this
+runtime along with the TLS images and HTTP::Tiny fork. Otherwise, install
+the runtime or add a sibling checkout to the search path before running
+the commands below.
 
-Test dependencies are unrestricted. Keep them separate from runtime
-prerequisites. A loopback HTTPS server written in Go and OpenSSL probes can
-provide independent interoperability checks.
+```sh
+export PERL5LIB="$PWD/../perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}"
+```
 
-Prioritize correctness, verification and working HTTP requests. Compare
-[ChaCha20](#benchmark-chacha20) and [AES-GCM](#benchmark-aes-gcm) on the
-same machine and Perl build.
+Use Perl core modules for the rest of the Unix client. On Windows use
+the modules bundled with Strawberry Perl. Load `Win32::API` only for
+entropy and `Mozilla::CA` only for the default Windows trust bundle.
+Keep test and build dependencies separate. The Go fixture, Node.js
+reference checks and IO::Socket::SSL benchmarks are development tools.
 
 The implementation depends on four external inputs.
 
@@ -52,101 +52,45 @@ out of the normal HTTP client path. The socket wrapper checks an explicit
 CA file, then `SSL_CERT_FILE`, then `Mozilla::CA` on Windows or common
 system bundle paths on Unix.
 
-## Benchmark ChaCha20
+## Benchmark TLS records and HTTPS
 
-Run from the checkout root. Each mode discards one warm-up, checks the
-result outside the timed section and reports the median and individual
-times in milliseconds. The last argument sets the number of timed runs.
-
-```sh
-perl -Ilib develop/bench-chacha20.pl all 7
-perl -Ilib develop/bench-chacha20.pl sizes 7
-perl -Ilib -I../HTTP-Tiny/lib develop/bench-chacha20.pl https 3
-```
-
-For a quick comparison replace `all` with one of the following modes.
-Each sample processes up to 256 KiB in whole calls.
-
-| Mode | Work per call |
-| --- | --- |
-| `block` | Generate one 64-byte ChaCha20 block with the scalar implementation |
-| `crypt` | Encrypt a 4 KiB buffer with ChaCha20 |
-| `sizes` | Measure ChaCha20 separately at sizes from 64 through 16624 bytes and compare with scalar blocks |
-| `poly1305` | Authenticate a fixed 16, 64, 1024, 4096 or 16384 byte message, reporting each size separately |
-| `open` | Authenticate and decrypt a 4 KiB record |
-
-Check the reported IV size when comparing results. Poly1305 uses five
-26-bit limbs with 64-bit integers and ten 13-bit limbs with 32-bit
-integers. Both paths run the same [reference tests](../t/poly1305.t).
-
-The separate `https` mode disables native acceleration. It requires the
-HTTP::Tiny fork, Go and IO::Socket::SSL with TLS 1.3. It downloads 10 MiB
-over a reused loopback connection and verifies the body and connection ID.
-Check the negotiated suites in the output before comparing the two backends.
-
-The `all` mode includes `block`, `crypt`, `poly1305` and `open`. Use
-`sizes` separately to measure the transition to [bitsliced ChaCha20](history.md#2026-12-28--bitsliced-chacha20)
-and the extra counter block at 4097 bytes. A 4 KiB TLS application
-record includes at least one more byte for the inner content type.
-
-The scalar double round in `_block` is checked in. To regenerate the loop body,
-run `perl develop/generate-chacha20.pl` and replace the contents of the
-ten-iteration loop with its output. No generator runs at install or load time.
-
-## Benchmark AES-GCM
-
-Run from the checkout root with the [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny)
-on the library path for HTTPS. The optional differential checks use Node.js.
-Neither tool is required by the AES-GCM module. The benchmark disables
-automatic acceleration so the Perl baseline stays comparable across
-releases. Use `records --native` or `download --native` to require the
-bundled backend.
+Run from the checkout root. Each row discards a warm-up, checks results
+outside the timed section and reports the median and individual times.
+The HTTPS modes use the HTTP::Tiny fork and Go fixture. They compare with
+IO::Socket::SSL using TLS 1.3 and AES-128-GCM. Pass `--no-reference` to
+omit this comparison.
 
 ```sh
-perl -Ilib develop/bench-aesgcm.pl all 7
-perl -Ilib develop/bench-aesgcm.pl stages 7 4097
 perl -Ilib develop/bench-aesgcm.pl records 7
-perl -Ilib develop/bench-aesgcm.pl records 7 --native
-perl -Ilib develop/bench-aesgcm.pl batches 7
+perl -Ilib develop/bench-aesgcm.pl records 7 4097
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5 sizes
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl download 9 --file
-/usr/bin/time -l perl -Ilib develop/bench-aesgcm.pl memory 4 16385
-perl -Ilib develop/check-aesgcm.pl random 1024
-perl -Ilib develop/check-aesgcm.pl all
 ```
 
-* `raw` uses the byte-key API and works with the original library.
-  `stages` separates key expansion, AES counters and GHASH. It also
-  measures authenticated decryption on records 1, 4 and 9 to capture
-  setup costs at each table threshold.
-* `batches` compares one, two, four and (for 4 KiB) eight buffered
-  AES-128-GCM records. Each row times one complete batch, including
-  tag checks, using fixed test inputs and a warmed key.
-* `records` compares warmed contexts with ChaCha20-Poly1305. Omitting the
-  byte count also exercises mixed lengths under one key. `all` runs
-  `raw`, `stages` and `records`. Timings are medians after one discarded sample.
-  Add `--native` to `records` to time calls through Perl::Pure::Native,
-  including the byte-buffer copies. The maximum plaintext size is 16,385
-  bytes including the inner type. Fixed inputs and repeated nonces are
-  for measurement only.
-* `https` times the first GET on a new connection and later GETs on one
-  verified connection. Append `short`, `4` or `16` to select one case.
-  The latter two download 10 MiB with 4 or 16 KiB server writes. The
-  benchmark restricts the offer locally and checks the negotiated suite,
-  response and connection identity. Use `sizes` to compare AES-128-GCM
-  and ChaCha20-Poly1305 for 1, 16 and 100 KiB, then 1 and 10 MiB. The
-  server writes at most 4 KiB at a time in this mode.
-* `download` limits the comparison to AES-128-GCM on both backends and
-  defaults to the two 10 MiB responses. Use the same HTTP::Tiny fork,
-  Go fixture and Perl interpreter for all runs. Each ratio is elapsed
-  time divided by the IO::Socket::SSL median for the same case.
-* `memory` retains the requested number of independent keys after 16 seals
-  each. Compare peak RSS with zero keys in a fresh process. Use
-  `/usr/bin/time -v` on Linux.
-* The checker compares seal and open with Node.js. `random` varies keys,
-  input lengths and associated data, and checks tamper rejection. `all`
-  covers every permitted data length under one AES-128 key.
+* `records` times seal and open for all three suites, including copies
+  across the Perl::Pure::Native bridge. The byte count includes the
+  inner type and can reach 16,385. Omit it to measure four sizes and a
+  mixture under one key. The fixed inputs are for measurement only.
+* `https` tests each suite on new and reused connections. Append `short`,
+  `4` or `16` to select one case. The latter two download 10 MiB with
+  4 or 16 KiB server writes. Use `sizes` for responses from 1 KiB to
+  10 MiB. The benchmark checks the negotiated suite and response.
+* `download` tests AES-128-GCM and defaults to both 10 MiB cases.
+  Each ratio divides elapsed time by the IO::Socket::SSL median for
+  the same case. Measure [process startup](native.md#measurements)
+  separately.
+
+The optional [Node.js comparison](check-aead.pl) checks seal and open
+for all three suites. Use `vectors` to reproduce the expectations in
+[`t/aead.t`](../t/aead.t), `random` to vary inputs and check tamper
+rejection, or `all` to cover every input length from 0 through 16,385.
+
+```sh
+perl -Ilib develop/check-aead.pl vectors
+perl -Ilib develop/check-aead.pl random 1024
+perl -Ilib develop/check-aead.pl all
+```
 
 The `download`, `ktls` and `workers` modes use HTTP::Tiny's `get` by
 default. Add `--file` to stream the response through `mirror`. The timer
@@ -189,7 +133,8 @@ default class. The Perl client finishes the handshake and any partial
 record before handing the receive key, IV and next sequence number to
 the kernel. The kernel authenticates records, removes padding and can
 combine multiple application records in one read. Perl processes alerts,
-session tickets and key changes. All writes remain in Perl.
+session tickets and key changes. The client continues to protect
+outgoing records with the bundled library.
 
 Use only for controlled tests. Kernel support for TLS 1.3 KeyUpdate varies.
 A failed rekey or a fragmented KeyUpdate that stalls kernel delivery ends
@@ -201,8 +146,8 @@ default.
 
 ### Unix worker experiment
 
-This checkout-only benchmark uses Perl core modules and Unix processes
-to authenticate and decrypt AES-128-GCM records on multiple CPU cores.
+This checkout-only benchmark uses Unix processes to authenticate and
+decrypt AES-128-GCM records in parallel with the bundled library.
 It runs in a single-threaded process and manages its own child processes.
 Use it only with the loopback fixture. Do not start it from an application
 that already owns keys, sockets, threads or a child-process manager.
@@ -229,7 +174,7 @@ stalled worker invalidates the connection and stops the pool. The stall
 check deliberately takes about five seconds.
 
 The pool handles one active connection at a time. Each worker holds its
-own copy of the receive key and tables. Dropping references on a key
+own copy of the receive key. Dropping references on a key
 change or close does not guarantee erasure from process memory. The
 ordinary client never loads this module or forks.
 
@@ -241,6 +186,9 @@ it is `../../Perl-Toolchain-Gang/HTTP-Tiny`.
 
 ```sh
 http=../HTTP-Tiny
+export PERL5LIB="$PWD/../perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}"
+mkdir -p native-build
+perl develop/fatpack-native.pl "$http/lib" >native-build/native-get.pl
 prove -I"$http/lib" -lr t xt
 tls=$PWD
 (cd "$http" && prove -I"$tls/lib" -lr t)
@@ -249,15 +197,16 @@ tls=$PWD
 The normal suite stays offline. Go 1.18 or later enables the ephemeral
 loopback server in `develop/server.go`. It creates a temporary CA, requires
 TLS 1.3 and uses IPv4 loopback only. The default-backend test also requires
-IO::Socket::SSL with TLS 1.3. Set `EXTENDED_TESTING=1` to run the 1,000-step
-X25519 vector. Published vectors and the signed X.509 fixtures run without
-Go. Regenerate the latter with `go run t/x509/generate.go` only when
+IO::Socket::SSL with TLS 1.3. The standalone test uses the packed script
+built above. Published vectors, including the 1,000-step X25519 test,
+and the signed X.509 fixtures run without Go. Regenerate the latter
+with `go run t/x509/generate.go` only when
 changing the fixtures. The keys are freshly generated each time.
 
 Check the TAP output for skips. A stock HTTP::Tiny skips the adapter tests.
 The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0)
 declares Perl::Pure::TLS as a prerequisite. The backend still needs to be
-selected explicitly at runtime. CI tests the two checkouts together. When
+selected explicitly at runtime. CI tests all three checkouts together. When
 updating the fork revision, change `HTTP_TINY_REF` in
 `.github/workflows/ci.yaml` for all jobs.
 
@@ -279,7 +228,7 @@ The PowerShell equivalent restores the previous environment setting.
 $previous = $env:PURE_TLS_LIVE
 try {
     $env:PURE_TLS_LIVE = '1'
-    prove -I../HTTP-Tiny/lib -lv xt/live.t
+    prove -I../perl-pure-native/lib -I../HTTP-Tiny/lib -lv xt/live.t
 } finally {
     $env:PURE_TLS_LIVE = $previous
 }
