@@ -29,14 +29,9 @@ use Config ();
 @INC = @Config::Config{qw(archlibexp privlibexp)} unless $^O eq 'MSWin32';
 sub import {
     return unless $_[1];
-    if ($^O eq 'MSWin32') {
-        *Config::Config = { %Config::Config, archname => 'unsupported' };
-        return;
-    }
-    require POSIX;
-    my @fields = POSIX::uname();
-    $fields[4] = 'unsupported';
-    *POSIX::uname = sub { @fields };
+    # Simulate an unsupported Perl ABI without changing archname, which
+    # core modules such as Errno check against the running interpreter.
+    *Config::Config = { %Config::Config, ccflags => "$Config::Config{ccflags} -DPERL_RC_STACK" };
 }
 1;
 GUARD
@@ -96,7 +91,7 @@ is $server->requests, $before, 'no HTTP requests after failed verification';
 {
     my ($status, $body, $log) = get('--native', $server->url, 1);
     ok $status && !($status & 127), 'required native mode fails on an unsupported target';
-    like $log, qr/Unsupported native (?:CPU|Perl ABI)/, 'identify the startup failure';
+    like $log, qr/Unsupported native Perl ABI/, 'identify the startup failure';
     is $body, '', 'no data on startup failure';
     is $server->requests, $before, 'required native mode does not silently retry';
     ($status, $body, $log) = get('', $server->url . 'large', 1);
