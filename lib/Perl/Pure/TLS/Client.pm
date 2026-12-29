@@ -8,6 +8,7 @@ use experimental qw(bitwise);
 use Digest::SHA ();
 use Perl::Pure::TLS::EC ();
 use Perl::Pure::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
+use Perl::Pure::TLS::Native ();
 use Perl::Pure::TLS::PKIX ();
 use Perl::Pure::TLS::Random ();
 use Perl::Pure::TLS::Record;
@@ -20,12 +21,16 @@ sub new ($class, $hostname, $ca_file) {
     my ($kind, $name) = Perl::Pure::TLS::PKIX::identity($hostname);
     my $sni = $kind eq 'dns' ? $name : undef;
     utf8::downgrade($sni) if defined $sni;
+    # Keep the same backend through retries, even if the application changes
+    # the default while this connection is waiting for ServerHello.
+    my $crypto = Perl::Pure::TLS::Native::for_connection();
     my ($random, $private) = unpack('a32a32', Perl::Pure::TLS::Random::bytes(64));
-    my $public = Perl::Pure::TLS::X25519::public_key($private);
+    my $public = Perl::Pure::TLS::X25519::public_key($private, $crypto);
     my $hello = client_hello($random, $public, $sni);
     return bless {
         hostname   => $hostname,
         ca_file    => $ca_file,
+        crypto     => $crypto,
         sent_sni   => defined $sni,
         private    => $private,
         group      => 29,
@@ -69,7 +74,7 @@ my sub retry_hello ($self, $first, $reply, $raw) {
 }
 
 my sub receive_hello ($self, $body, $raw) {
-    my $reply = server_hello($body, $self->{group}, $self->{suite});
+    my $reply = server_hello($body, $self->{group}, $self->{suite}, $self->{crypto});
     my $suite = $self->{suite} = $reply->{suite};
     # Only now do we know which hash to use for the transcript.
     if (my $first = delete $self->{first}) {
@@ -80,7 +85,7 @@ my sub receive_hello ($self, $body, $raw) {
     my $private = delete $self->{private};
     my $shared = $self->{group} == 23
         ? Perl::Pure::TLS::EC::shared_secret($private, $reply->{peer})
-        : Perl::Pure::TLS::X25519::shared_secret($private, $reply->{peer});
+        : Perl::Pure::TLS::X25519::shared_secret($private, $reply->{peer}, $self->{crypto});
     my $secret = handshake_secret($shared, $suite->{bits});
     my $hash = $self->{transcript}->clone->digest;
     $self->{master} = master_secret($secret);

@@ -218,7 +218,31 @@ C<TLS_AES_128_GCM_SHA256>, C<TLS_CHACHA20_POLY1305_SHA256> and
 C<TLS_AES_256_GCM_SHA384>. Server authentication uses ECDSA with P-256 or
 P-384, or RSA-PSS with an RSA key of 2048 to 4096 bits. Certificate chains
 may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
-The other modules in this distribution are implementation details.
+
+=head1 NATIVE ACCELERATION
+
+The first connection tries the bundled native AES-GCM, ChaCha20-Poly1305
+and X25519 implementation. It supports compatible 64-bit Perls on Linux
+and macOS on amd64 and arm64. If loading or a startup self-test fails,
+the client uses Perl. It remembers the choice for this interpreter.
+Loading this module alone does not load any native image.
+
+To override the default, call one of these methods before connecting.
+
+    use Perl::Pure::TLS::Native;
+    Perl::Pure::TLS::Native->disable;  # Use Perl and skip native setup
+    # Perl::Pure::TLS::Native->enable;  # Require native support or die
+
+C<< Perl::Pure::TLS::Native->try_enable >> attempts initialization
+explicitly and returns a boolean. Both C<enable> and C<try_enable> can
+retry after a failure or C<disable>. Changes apply to new connections.
+Existing connections keep their backend, including during a handshake.
+An authentication error is always fatal.
+
+Linux tries an anonymous memory file first. macOS and the Linux fallback
+load a temporary file under F</tmp>. Call C<disable> before the first
+connection to avoid loading the bundled code. Disabling later leaves
+already loaded code mapped.
 
 =head1 METHODS
 

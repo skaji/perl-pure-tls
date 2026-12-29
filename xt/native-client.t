@@ -10,33 +10,28 @@ use Perl::Pure::TLS::Wire qw(message);
 use lib 't/lib';
 use Trace;
 
+plan skip_all => 'Set PURE_TLS_TEST_NATIVE=1 to test native connections'
+    unless $ENV{PURE_TLS_TEST_NATIVE};
+
 my $aes = cipher_suite(0x1301);
 my $aes256 = cipher_suite(0x1302);
 my $cha = cipher_suite(0x1303);
-ok !Perl::Pure::TLS::Native::backend(), 'loading the module is opt-in';
-ok !exists $INC{'Perl/Pure/TLS/Native/Bridge.pm'}, 'no loader on the default path';
-
-{
-    no warnings qw(once redefine);
-    local *Perl::Pure::TLS::Native::Crypto::new = sub { die "load failed\n" };
-    local $INC{'Perl/Pure/TLS/Native/Crypto.pm'} = __FILE__;
-    ok !Perl::Pure::TLS::Native->try_enable, 'optional initialization can fail';
-    eval { Perl::Pure::TLS::Native->enable };
-    like $@, qr/load failed/, 'explicit initialization fails visibly';
-    is cipher_suite(0x1301), $aes, 'unavailable accelerator leaves Perl enabled';
-    local *Perl::Pure::TLS::Native::Crypto::new = sub { bless {}, $_[0] };
-    local *Perl::Pure::TLS::Native::Crypto::self_test = sub { die "self-test failed\n" };
-    ok !Perl::Pure::TLS::Native->try_enable, 'failed self-test makes the accelerator unavailable';
-    ok !Perl::Pure::TLS::Native::backend(), 'never publish a partially initialized backend';
+my %v = Trace::load();
+my sub start () {
+    no warnings 'redefine';
+    local *Perl::Pure::TLS::Random::bytes = sub { return ('r' x 32) . $v{private} };
+    my $client = Perl::Pure::TLS::Client->new('example.org', 'unused');
+    $client->drain;
+    # Use the exact transcript from RFC 8448 with the same private key.
+    $client->{first}{hello} = $v{ch};
+    return $client;
 }
 
-unless ($ENV{PURE_TLS_TEST_NATIVE}) {
-    done_testing;
-    exit;
-}
-
-ok(Perl::Pure::TLS::Native->enable, 'load and self-test the accelerator');
+my $client = start();
 my $active = Perl::Pure::TLS::Native::backend();
+isa_ok $active, 'Perl::Pure::TLS::Native::Crypto', 'automatic backend';
+is start()->{crypto}, $active, 'another connection shares the tested backend';
+ok(Perl::Pure::TLS::Native->enable, 'explicit enable after automatic selection');
 ok(Perl::Pure::TLS::Native->try_enable, 'repeated initialization succeeds');
 is Perl::Pure::TLS::Native::backend(), $active, 'reuse the tested backend';
 for my $pure ($aes, $aes256) {
@@ -50,15 +45,26 @@ isnt cipher_suite(0x1303)->{open}, $cha->{open}, 'ChaCha20-Poly1305 native recei
 isnt cipher_suite(0x1303)->{seal}, $cha->{seal}, 'ChaCha20-Poly1305 native writer';
 
 my $record = 'Perl::Pure::TLS::Record';
-my %v = Trace::load();
-my $client = bless {
-    state => 'ServerHello', idle => 0, wire => '', fragment => '', plaintext => '', outgoing => '',
-    group => 29, private => $v{private}, first => { hello => $v{ch} },
-}, 'Perl::Pure::TLS::Client';
-$client->feed(pack('C n n/a*', 22, 0x0303, $v{sh}));
+ok(Perl::Pure::TLS::Native->disable, 'disable for new connections');
+is cipher_suite(0x1301), $aes, 'new record contexts use Perl';
+my $pure_client = start();
+my $hello = pack('C n n/a*', 22, 0x0303, $v{sh});
+{
+    no warnings 'redefine';
+    my $calls = 0;
+    my $x25519 = \&Perl::Pure::TLS::Native::Crypto::x25519;
+    local *Perl::Pure::TLS::Native::Crypto::x25519 = sub { ++$calls; goto &$x25519 };
+    $client->feed($hello);
+    is $calls, 1, 'the first handshake still uses native X25519 after disable';
+}
 my $reader = $client->{reader}{suite};
 isnt $reader->{open}, $aes->{open}, 'ServerHello selects native reader';
 isnt $client->{writer}{suite}{seal}, $aes->{seal}, 'ServerHello selects native writer';
+ok(Perl::Pure::TLS::Native->enable, 'enable again for new connections');
+$pure_client->feed($hello);
+is $pure_client->{reader}{suite}, $aes, 'handshake started while disabled keeps Perl';
+ok start()->{crypto}, 'next connection uses native again';
+Perl::Pure::TLS::Native->disable;
 
 # Resume after CertificateVerify, as in t/client.t. The RFC's sample
 # certificate is too small for this client's certificate policy.

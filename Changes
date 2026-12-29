@@ -1,8 +1,9 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
-  - Include opt-in native AES-GCM, ChaCha20-Poly1305 and X25519 for
-    Linux and macOS on amd64 and arm64. Keep Perl as the default.
+  - Try bundled native AES-GCM, ChaCha20-Poly1305 and X25519 on the
+    first connection and use Perl if initialization fails. Support
+    explicit enable and disable for subsequent connections.
   - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.
   - Open up to eight buffered AES-GCM records of 1 to 4 KiB together
     and reduce GHASH setup time for short transfers.

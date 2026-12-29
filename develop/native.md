@@ -1,10 +1,10 @@
-# Optional native acceleration for a fatpacked TLS client
+# Native acceleration for a fatpacked TLS client
 
 The [example](../eg/native-get.pl) can now ship as one Perl script with
 prebuilt images for Linux and macOS on amd64 and arm64. It uses the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
-TLS client as the Perl-only example. The normal library defaults to Perl.
-Building a native script is an explicit development step.
+TLS client as the [regular example](../eg/get.pl). Both automatically try
+native acceleration. The library also works directly from a checkout.
 
 **Experimental.** An incompatible native image can crash Perl. Neither
 the client nor this integration has had an independent security audit.
@@ -123,18 +123,30 @@ The distribution archive excludes the native sources and development tools.
 
 To package another program, pass its path as the second argument to
 `develop/fatpack-native.pl`. The program must supply any additional
-non-core dependencies. Enable acceleration before making connections.
+non-core dependencies.
+
+## Select the backend
+
+No setup is required. The first TLS connection tries the native backend
+once per interpreter. On an unsupported platform or an initialization
+error, subsequent connections use Perl without repeating the probe.
+Loading the TLS module or looking up a CA file leaves the images unloaded.
+
+The application can override the default before opening a connection.
 
 ```perl
 use Perl::Pure::TLS::Native;
-my $active = Perl::Pure::TLS::Native->try_enable;
+Perl::Pure::TLS::Native->disable;  # Use Perl without trying to load an image
+# Perl::Pure::TLS::Native->enable; # Require native support or die
 ```
 
-Use `Perl::Pure::TLS::Native->enable` instead when startup must fail if the
-accelerator cannot load or fails a self-test. Pass `'file'` to either method
-on the first call to avoid `memfd_create`. Selection is per interpreter.
-A successful setup stays active. Existing record contexts keep their
-original implementation. This API makes no timing guarantees.
+Use `Perl::Pure::TLS::Native->try_enable` to probe explicitly and get a
+boolean result. Both `enable` and `try_enable` can retry after a failed
+probe or `disable`. Pass `'file'` to either method before the first
+connection to avoid `memfd_create`. Disabling an active backend keeps
+its library mapped. Each connection keeps its initial choice throughout
+the handshake and later key changes, including on reused HTTP connections.
+Authentication failures never trigger a retry with another backend.
 
 ## Reusable byte bridge
 
@@ -228,7 +240,7 @@ temporary-image load outweighed the handshake savings for one small GET.
 | Linux arm64 | 31.50 | 34.54 | 66.38 | 52.75 |
 | Linux amd64 | 102.19 | 111.55 | 173.98 | 146.28 |
 
-The local four-target example is 346,005 bytes including the header
+The local four-target example is 347,899 bytes including the header
 with source and license information. The generated image module contributed
 121,325 bytes after packing, including the license notices and module
 wrapper. These sizes vary with compiler, linker and revisions.

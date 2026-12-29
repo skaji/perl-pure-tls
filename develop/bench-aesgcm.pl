@@ -190,6 +190,9 @@ if ($native) {
     require Perl::Pure::TLS::Native;
     Perl::Pure::TLS::Native->enable;
     printf "Native TLS records and X25519 enabled in %.2f ms\n", (time - $start) * 1000;
+} elsif (Perl::Pure::TLS::Native->can('disable')) {
+    # Also support earlier checkouts without automatic acceleration.
+    Perl::Pure::TLS::Native->disable;
 }
 if ($experiment) {
     # Keep the checkout-only backend local to this benchmark. HTTP::Tiny

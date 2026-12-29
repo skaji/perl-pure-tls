@@ -40,10 +40,10 @@ my @suites = (
 
 sub offered_suites () { return map { $_->{id} } @suites }
 
-sub cipher_suite ($id) {
+sub cipher_suite ($id, $crypto = Perl::Pure::TLS::Native::backend()) {
     for my $suite (@suites) {
         next unless $suite->{id} == $id;
-        my $crypto = Perl::Pure::TLS::Native::backend() or return $suite;
+        return $suite unless $crypto;
         # Keep the implementation fixed for the lifetime of the connection.
         my $native = { $suite->%* };
         delete $native->@{qw(prepare batch_limit open_batch)};

@@ -1197,3 +1197,23 @@ Anchor the archive exclusion for `/native/` at the repository root. With
 `core.ignorecase=true`, the old pattern also removed the Perl modules in
 `lib/Perl/Pure/TLS/Native/`. Both values of `core.ignorecase` now produce
 the same distribution files, including the four images.
+
+## 2026-12-29 — Try native acceleration on the first connection
+
+The [client](../lib/Perl/Pure/TLS/Client.pm) now selects its backend before
+generating the initial X25519 share. The interpreter remembers a failed
+probe. Explicit `enable` and `try_enable` can retry it. Calling `disable`
+before the first connection avoids loading the images entirely. Once a
+handshake starts, the client keeps its own choice through ServerHello,
+record processing and KeyUpdate. The benchmarks explicitly select Perl
+for the baseline.
+
+The offline suites passed on macOS arm64 with Perl 5.24 and 5.44 and on
+Linux arm64 with Perl 5.42. The [backend selection test](../xt/native-client.t)
+also passed on threaded and non-threaded builds of each stable Perl series
+from 5.24 to 5.44 on macOS arm64. A loopback HTTP::Tiny check opened three
+connections in turn with automatic selection, `disable` and `enable`.
+The first two connections also served requests after the setting changed
+without switching their backend. The gzip-wrapped script passed the
+standalone tests on all three Perls. Continue checking the bridge on
+new Perl releases before expanding the ABI gate.

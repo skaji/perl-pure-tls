@@ -10,7 +10,7 @@ tests below.
   design questions and features we chose to defer.
 * The [development log](history.md) records past decisions, measurements
   and test environments. Each entry describes the code at that milestone.
-* The [optional native build](native.md) produces a standalone HTTPS client.
+* The [native backend](native.md) is tried automatically on the first connection.
   It includes a reusable byte bridge and precompiled record and key exchange code.
 * The [agent workflow](agents.md) covers parallel implementation,
   independent tests and integration.
@@ -79,10 +79,10 @@ Check the reported IV size when comparing results. Poly1305 uses five
 26-bit limbs with 64-bit integers and ten 13-bit limbs with 32-bit
 integers. Both paths run the same [reference tests](../t/poly1305.t).
 
-The separate `https` mode requires the HTTP::Tiny fork, Go and
-IO::Socket::SSL with TLS 1.3. It downloads 10 MiB over a reused loopback
-connection and verifies the body and connection ID. Check the negotiated
-suites in the output before comparing the two backends.
+The separate `https` mode disables native acceleration. It requires the
+HTTP::Tiny fork, Go and IO::Socket::SSL with TLS 1.3. It downloads 10 MiB
+over a reused loopback connection and verifies the body and connection ID.
+Check the negotiated suites in the output before comparing the two backends.
 
 The `all` mode includes `block`, `crypt`, `poly1305` and `open`. Use
 `sizes` separately to measure the transition to [bitsliced ChaCha20](history.md#2026-12-28--bitsliced-chacha20)
@@ -97,7 +97,9 @@ ten-iteration loop with its output. No generator runs at install or load time.
 
 Run from the checkout root with the [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny)
 on the library path for HTTPS. The optional differential checks use Node.js.
-Neither tool is required by the AES-GCM module.
+Neither tool is required by the AES-GCM module. The benchmark disables
+automatic acceleration so the Perl baseline stays comparable across
+releases. Use `download --native` to require the bundled backend.
 
 ```sh
 perl -Ilib develop/bench-aesgcm.pl all 7

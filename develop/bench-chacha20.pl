@@ -31,6 +31,8 @@ my sub measure ($name, $bytes, $work, $check) {
 }
 
 if ($mode eq 'https') {
+    require Perl::Pure::TLS::Native;
+    Perl::Pure::TLS::Native->disable;
     require HTTP::Tiny;
     die "Put the HTTP::Tiny fork first in PERL5LIB\n" unless HTTP::Tiny->can('SSL_backend');
     require './t/lib/Loopback.pm';

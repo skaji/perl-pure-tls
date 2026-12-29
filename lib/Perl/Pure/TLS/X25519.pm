@@ -232,14 +232,12 @@ my sub encode_u ($u) {
 # RFC 7748, sections 5 and 6.1. The ladder has fixed loop counts and
 # masked swaps. Perl itself does not guarantee constant-time arithmetic.
 
-sub public_key ($private) {
-    return shared_secret($private, "\x09" . "\0" x 31);
+sub public_key ($private, $crypto = Perl::Pure::TLS::Native::backend()) {
+    return shared_secret($private, "\x09" . "\0" x 31, $crypto);
 }
 
-sub shared_secret ($private, $peer) {
-    if (my $crypto = Perl::Pure::TLS::Native::backend()) {
-        return $crypto->x25519($private, $peer);
-    }
+sub shared_secret ($private, $peer, $crypto = Perl::Pure::TLS::Native::backend()) {
+    return $crypto->x25519($private, $peer) if $crypto;
     for ($private, $peer) {
         die "X25519 requires 32-byte keys"
             unless defined && !ref && !utf8::is_utf8($_) && length == 32;

@@ -12,8 +12,9 @@ die "Usage: $0 [--native | --pure] [--peer IP] [--check | https://host/path]\n"
     unless GetOptions('native' => \$native, 'pure' => \$pure, 'peer=s' => \$peer, 'check' => \$check)
         && !($native && $pure) && ($check ? !@ARGV : @ARGV == 1 && $ARGV[0] =~ m{\Ahttps://}i);
 die "Load the HTTP::Tiny fork first\n" unless HTTP::Tiny->can('SSL_backend');
-my $active = $pure ? 0 : $native ? Perl::Pure::TLS::Native->enable
-                                 : Perl::Pure::TLS::Native->try_enable;
+Perl::Pure::TLS::Native->disable if $pure;
+Perl::Pure::TLS::Native->enable if $native;
+my $active = Perl::Pure::TLS::Native::for_connection();
 say STDERR 'TLS records and X25519: ' . ($active ? 'native' : 'perl');
 exit if $check;
 

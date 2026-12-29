@@ -21,10 +21,25 @@ certificates (a CA bundle).
   and reads the CA bundle from `Mozilla::CA`. It does not use the Windows
   certificate store.
 
-The [optional native backend](develop/native.md) includes precompiled
-AES-GCM, ChaCha20-Poly1305 and X25519 code for Linux and macOS on amd64
-and arm64. You can build a single-file tool without a compiler.
-The library and the examples below use Perl by default.
+## Native acceleration
+
+The first connection automatically tries the [bundled native code](develop/native.md)
+for AES-GCM, ChaCha20-Poly1305 and X25519 on Linux and macOS (amd64 and
+arm64). If loading or a startup self-test fails, the client uses Perl.
+The choice is made once per interpreter. Linux tries an anonymous memory
+file first. macOS and the Linux fallback use a temporary file under `/tmp`.
+
+To override the default, choose one of these calls before connecting.
+
+```perl
+use Perl::Pure::TLS::Native;
+Perl::Pure::TLS::Native->disable;  # Skip native initialization and use Perl
+# Perl::Pure::TLS::Native->enable; # Require native support or die
+```
+
+`try_enable` lets you probe early or retry explicitly and returns true on
+success. Changes affect new connections only, including when using the
+HTTP::Tiny fork. Reusing a connection keeps its original backend.
 
 ## Try it with HTTP::Tiny
 
@@ -109,16 +124,18 @@ individual distrust decisions of browsers and operating systems.
 A server may request an optional client certificate. The client replies
 with an empty certificate list. Servers that require client authentication
 cannot be used. TLS 1.2, resumption, 0-RTT and HTTP/2 are outside this profile.
-Some otherwise valid sites will fail to connect. The client never falls
-back to another implementation or to unverified HTTPS.
+Some otherwise valid sites will fail to connect. The client never retries
+a failed authentication with another backend or disables verification.
 
 ## Performance
 
 This project explores how far Perl alone can take a TLS 1.3 client.
 Speed is not a primary goal.
 
-Downloading a 10 MiB file over HTTPS took about **16–22 times as long**
-with Perl::Pure::TLS as with IO::Socket::SSL. The table shows median
+With native acceleration disabled, downloading a 10 MiB file over HTTPS
+took about **16–22 times as long** with Perl::Pure::TLS as with
+IO::Socket::SSL. See the [native measurements](develop/native.md#measurements)
+for startup and transfer times with acceleration. The table shows median
 download times from a [loopback benchmark](develop/README.md#benchmark-aes-gcm)
 on an Apple M4 with Perl 5.44.0. Both clients used AES-128-GCM.
 
