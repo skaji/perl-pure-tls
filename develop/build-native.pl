@@ -61,16 +61,23 @@ my @link = $darwin ? ('-bundle', '-undefined', 'dynamic_lookup', '-Wl,-dead_stri
 open my $list, '<', 'native/crypto/sources.txt' or die "Read source list: $!";
 my @crypto = map { chomp; "native/crypto/$_" } <$list>;
 close $list;
-for my $name (qw(reverse receive)) {
+# Favor size for key exchange. Record protection dominates long transfers.
+for my $source (@crypto) {
+    next unless $source =~ m{/ec_c25519_m62\.c\z};
+    run($cc, @flags, '-Os', '-c', $source, '-o', "$dir/x25519.o");
+    $source = "$dir/x25519.o";
+}
+for my $name (qw(reverse tls)) {
+    my $capacity = $name eq 'tls' ? 16401 : 16385;
     my @bridge;
     for my $abi (qw(single single_wide multi multi_wide)) {
         push @bridge, "$dir/$abi.o";
-        run($cc, @flags, "-DENTRY=bridge_v1_${name}_$abi", '-DOUTPUT_CAPACITY=16385',
+        run($cc, @flags, "-DENTRY=bridge_v1_${name}_$abi", "-DOUTPUT_CAPACITY=$capacity",
             $abi =~ /^multi/ ? '-DMULTI' : (), $abi =~ /wide$/ ? '-DWIDE' : (),
             '-c', 'native/bridge.c', '-o', $bridge[-1]);
     }
     my $path = "build/$name-$target";
-    run($cc, @flags, @link, @bridge, "native/$name.c", $name eq 'receive' ? @crypto : (),
+    run($cc, @flags, @link, @bridge, "native/$name.c", $name eq 'tls' ? @crypto : (),
         '-o', "$dir/$name");
     inspect("$dir/$name");
     require File::Copy;

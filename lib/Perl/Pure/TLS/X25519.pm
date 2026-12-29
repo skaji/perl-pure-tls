@@ -4,6 +4,8 @@ use experimental qw(lexical_subs signatures);
 
 package Perl::Pure::TLS::X25519;
 
+use Perl::Pure::TLS::Native ();
+
 # Little-endian limbs. Use ref10's alternating 26/25-bit layout on
 # 64-bit Perl and radix 2^17 on Perl with smaller integers.
 use constant WIDE => ~0 > 0xffffffff;
@@ -235,6 +237,9 @@ sub public_key ($private) {
 }
 
 sub shared_secret ($private, $peer) {
+    if (my $crypto = Perl::Pure::TLS::Native::backend()) {
+        return $crypto->x25519($private, $peer);
+    }
     for ($private, $peer) {
         die "X25519 requires 32-byte keys"
             unless defined && !ref && !utf8::is_utf8($_) && length == 32;

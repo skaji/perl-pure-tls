@@ -1,29 +1,32 @@
-# AES-128-GCM receive code
+# Native cryptographic operations
 
 [BearSSL](https://bearssl.org/) provides a small GCM implementation with
 separate CTR and GHASH backends. The same GCM code can use portable C or
 CPU instructions. Only the sources in [sources.txt](sources.txt) are built.
-The client needs neither a system copy of BearSSL nor OpenSSL.
+The client needs neither a system copy of BearSSL nor OpenSSL. See the
+[X25519 notes](X25519.md) for key agreement and its separate upstream revision.
 
-## Interface
+## AES-128-GCM and AES-256-GCM
 
-Both functions in [aead.h](aead.h) accept a 16-byte key, a 12-byte nonce,
-a 5-byte record header, up to 16,385 bytes of ciphertext and a 16-byte
-authentication tag, concatenated in that order. The caller checks the
-individual field lengths and supplies an output buffer large enough for
-the plaintext. Each call starts with fresh key and GCM contexts.
+The [adapter](aead.h) accepts a 16- or 32-byte key, a 12-byte nonce,
+a 5-byte record header and the data, concatenated in that order.
+The caller checks the individual field lengths. Sealing appends a
+16-byte tag to the ciphertext. Opening requires the same format.
+Plaintext can contain up to 16,385 bytes including the inner type.
+Each call starts with fresh key and GCM contexts.
 Decryption uses a private scratch buffer. The adapter copies bytes out
 only if BearSSL accepts the entire tag. Authentication failure is final.
 
-* `native_open` uses bitsliced AES (`ct64`) and `ctmul64` GHASH.
-* `native_open_hardware` uses AES-NI and PCLMULQDQ on amd64 if CPUID
+* The portable path uses bitsliced AES (`ct64`) and `ctmul64` GHASH.
+* The hardware path uses AES-NI and PCLMULQDQ on amd64 if CPUID
   reports those instructions, SSSE3 and SSE4.1. Otherwise it uses the
   portable code.
 * On little-endian arm64 the hardware entry point **requires** Advanced
   SIMD, AES and PMULL. The caller must establish support before calling
   it. Linux reports these features in
   [AT_HWCAP](https://www.kernel.org/doc/html/latest/arch/arm64/elf_hwcaps.html).
-  Use the portable entry point when unsure. Keep architecture-specific
+  Require ASIMD even for portable code because the compiler may vectorize
+  loops. Without ASIMD or readable capabilities use Perl. Keep architecture-specific
   compiler options local to the accelerated functions.
 
 ## Sources and licenses
@@ -31,7 +34,7 @@ only if BearSSL accepts the entire tag. Authentication failure is final.
 * [BearSSL 0.6 archive](https://www.bearssl.org/bearssl-0.6.tar.gz),
   SHA-256 `6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14`,
   tag `v0.6` at `8ef7680081c61b486622f2d983c0d3d21e83caad`.
-  The C files under `bearssl/` come from `src/aead`, `src/codec`,
+  The AES-GCM sources under `bearssl/` come from `src/aead`, `src/codec`,
   `src/hash` and `src/symcipher`, with trailing whitespace removed.
   These files still matched the upstream Git tree at
   `7bea48e5e850ab4cafbe68d3765cdaba13a86d6f`.

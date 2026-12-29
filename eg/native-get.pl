@@ -13,7 +13,7 @@ die "Usage: $0 [--native | --pure] [--peer IP] https://host/path\n"
 die "Load the HTTP::Tiny fork first\n" unless HTTP::Tiny->can('SSL_backend');
 my $active = $pure ? 0 : $native ? Perl::Pure::TLS::Native->enable
                                  : Perl::Pure::TLS::Native->try_enable;
-say STDERR 'AES-128-GCM receive: ' . ($active ? 'native' : 'perl');
+say STDERR 'AES-GCM and X25519: ' . ($active ? 'native' : 'perl');
 
 my $http = HTTP::Tiny->new(
     SSL_backend => 'Perl::Pure::TLS', verify_SSL => 1, max_redirect => 0,

@@ -24,7 +24,7 @@ die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
   . "       $0 batches [runs]\n"
   . "       $0 https [runs] [short|4|16|sizes]\n"
   . "       $0 download|ktls [runs] [short|4|16] [--file]\n"
-  . "       Add --native to download for native AES-128-GCM receive.\n"
+  . "       Add --native to download for native AES-GCM and X25519.\n"
   . "       Add --no-reference to download to omit IO::Socket::SSL.\n"
   . "       $0 workers [runs] [both|4|16] [workers] [--file]\n"
   . "       Use --fixture PATH for a prebuilt HTTPS server.\n"
@@ -189,7 +189,7 @@ if ($native) {
     my $start = time;
     require Perl::Pure::TLS::Native;
     Perl::Pure::TLS::Native->enable;
-    printf "Native AES-128-GCM receive enabled in %.2f ms\n", (time - $start) * 1000;
+    printf "Native AES-GCM and X25519 enabled in %.2f ms\n", (time - $start) * 1000;
 }
 if ($experiment) {
     # Keep the checkout-only backend local to this benchmark. HTTP::Tiny

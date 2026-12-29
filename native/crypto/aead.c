@@ -4,8 +4,7 @@
 #include "bearssl/inner.h"
 
 enum {
-    KEY = 16, NONCE = 12, HEADER = 5, TAG = 16,
-    OVERHEAD = KEY + NONCE + HEADER + TAG,
+    NONCE = 12, HEADER = 5, TAG = 16,
     MAX_INNER = 16384 + 1
 };
 
@@ -29,11 +28,23 @@ aesni_run(const br_block_ctr_class *const *ctx, const void *iv, uint32_t cc,
 }
 #endif
 
-static int
-open_record(const unsigned char *in, size_t len, unsigned char *out, int hardware)
+size_t
+native_aesgcm(const unsigned char *in, size_t len,
+              unsigned char *out, size_t capacity,
+              size_t key_len, int seal, int hardware)
 {
-    if (!in || !out || len < OVERHEAD || len > OVERHEAD + MAX_INNER)
-        return 0;
+    if (!in || !out || (key_len != 16 && key_len != 32)
+            || (seal != 0 && seal != 1) || (hardware != 0 && hardware != 1))
+        return SIZE_MAX;
+
+    size_t prefix = key_len + NONCE + HEADER;
+    size_t overhead = prefix + (seal ? 0 : TAG);
+    if (len < overhead || len - overhead > MAX_INNER)
+        return SIZE_MAX;
+    size_t n = len - overhead;
+    size_t result_len = n + (seal ? TAG : 0);
+    if (capacity < result_len)
+        return SIZE_MAX;
 
     static const br_block_ctr_class ctr = {
         sizeof(br_aes_ct64_ctr_keys), 16, 4, NULL, ctr_run
@@ -45,8 +56,7 @@ open_record(const unsigned char *in, size_t len, unsigned char *out, int hardwar
 #endif
     } aes;
     br_gcm_context gcm;
-    unsigned char plaintext[MAX_INNER];
-    size_t n = len - OVERHEAD;
+    unsigned char data[MAX_INNER + TAG];
 
 #if BR_AES_X86NI
     /* AES-NI, SSE4.1, SSSE3 and PCLMULQDQ. */
@@ -54,38 +64,33 @@ open_record(const unsigned char *in, size_t len, unsigned char *out, int hardwar
         static const br_block_ctr_class fast = {
             sizeof(br_aes_x86ni_ctr_keys), 16, 4, NULL, aesni_run
         };
-        br_aes_x86ni_ctr_init(&aes.hard, in, KEY);
+        br_aes_x86ni_ctr_init(&aes.hard, in, key_len);
         aes.hard.vtable = &fast;
         br_gcm_init(&gcm, &aes.hard.vtable, br_ghash_pclmul);
     } else
 #endif
     {
-        br_aes_ct64_ctr_init(&aes.soft, in, KEY);
+        br_aes_ct64_ctr_init(&aes.soft, in, key_len);
         aes.soft.vtable = &ctr;
         br_gcm_init(&gcm, &aes.soft.vtable, br_ghash_ctmul64);
     }
-    br_gcm_reset(&gcm, in + KEY, NONCE);
-    br_gcm_aad_inject(&gcm, in + KEY + NONCE, HEADER);
+    br_gcm_reset(&gcm, in + key_len, NONCE);
+    br_gcm_aad_inject(&gcm, in + key_len + NONCE, HEADER);
     br_gcm_flip(&gcm);
-    br_copy(plaintext, in + KEY + NONCE + HEADER, n);
-    br_gcm_run(&gcm, 0, plaintext, n);
-    int ok = br_gcm_check_tag(&gcm, in + len - TAG);
+
+    /* BearSSL operates in place. Keep decrypted data private until the
+     * full tag has been verified, including for empty messages. */
+    br_copy(data, in + prefix, n);
+    br_gcm_run(&gcm, seal, data, n);
+    int ok = 1;
+    if (seal)
+        br_gcm_get_tag(&gcm, data + n);
+    else
+        ok = br_gcm_check_tag(&gcm, in + len - TAG) != 0;
     if (ok)
-        br_copy(out, plaintext, n);
-    native_wipe(plaintext, n);
+        br_copy(out, data, result_len);
+    native_wipe(data, result_len);
     native_wipe(&gcm, sizeof gcm);
     native_wipe(&aes, sizeof aes);
-    return ok;
-}
-
-int
-native_open(const unsigned char *in, size_t len, unsigned char *out)
-{
-    return open_record(in, len, out, 0);
-}
-
-int
-native_open_hardware(const unsigned char *in, size_t len, unsigned char *out)
-{
-    return open_record(in, len, out, 1);
+    return ok ? result_len : SIZE_MAX;
 }

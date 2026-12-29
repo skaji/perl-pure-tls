@@ -39,10 +39,10 @@ my ($path, $invoke);
 }
 ok defined($path) && !-e $path, 'temporary image removed immediately';
 is $bridge->load('reverse', $images), $invoke, 'reuse installed operation';
-eval { $bridge->load('receive', $images) };
-like $@, qr/Missing bridge_v1_receive/, 'do not confuse operations';
+eval { $bridge->load('tls', $images) };
+like $@, qr/Missing bridge_v1_tls/, 'do not confuse operations';
 require Perl::Pure::TLS::Native::Images;
-my $receive = $bridge->load('receive', Perl::Pure::TLS::Native::Images::images());
+my $receive = $bridge->load('tls', Perl::Pure::TLS::Native::Images::images());
 is $receive->('abc'), undef, 'no stale reverse image after failed symbol lookup';
 is $invoke->(''), '', 'empty output is distinct from failure';
 is $invoke->("abc\0\xff"), "\xff\0cba", 'binary bytes';

@@ -20,7 +20,7 @@ for (@ARGV) {
     die "Bad target $_" unless /\A(?:linux|darwin)-(?:arm64|amd64)\z/ && !$targets{$_}++;
 }
 
-for my $operation (qw(receive reverse)) {
+for my $operation (qw(tls reverse)) {
     my $test = $operation eq 'reverse';
     my $dir = ($test ? 'build/test' : 'build/lib') . '/Perl/Pure/TLS/Native';
     my $name = $test ? 'Reverse' : 'Images';

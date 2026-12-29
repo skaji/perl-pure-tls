@@ -111,8 +111,8 @@
       "Perl::Pure::TLS::Native" : {
          "file" : "lib/Perl/Pure/TLS/Native.pm"
       },
-      "Perl::Pure::TLS::Native::AESGCM" : {
-         "file" : "lib/Perl/Pure/TLS/Native/AESGCM.pm"
+      "Perl::Pure::TLS::Native::Crypto" : {
+         "file" : "lib/Perl/Pure/TLS/Native/Crypto.pm"
       },
       "Perl::Pure::TLS::Native::Bridge" : {
          "file" : "lib/Perl/Pure/TLS/Native/Bridge.pm"

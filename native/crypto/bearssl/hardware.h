@@ -21,7 +21,7 @@ br_cpuid(unsigned a, unsigned b, unsigned c, unsigned d)
 #define BR_TARGET(x) __attribute__((target("+aes")))
 #endif
 #include "../sse2neon/neon.h"
-/* The caller checks CPU support before selecting native_open_hardware. */
+/* The caller checks CPU support before selecting the hardware path. */
 #define br_cpuid(a,b,c,d) 1
 #else
 #define BR_AES_X86NI 0

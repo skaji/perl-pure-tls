@@ -7,8 +7,9 @@ package Perl::Pure::TLS::CipherSuite;
 use Exporter 'import';
 use Perl::Pure::TLS::AESGCM ();
 use Perl::Pure::TLS::ChaCha20Poly1305 ();
+use Perl::Pure::TLS::Native ();
 
-our @EXPORT_OK = qw(cipher_suite offered_suites receive_suite);
+our @EXPORT_OK = qw(cipher_suite offered_suites);
 
 # In preference order. Prefer AES-128-GCM for its bulk throughput.
 # Use the same entries to build the offer, validate the server's
@@ -39,19 +40,15 @@ my @suites = (
 
 sub offered_suites () { return map { $_->{id} } @suites }
 
-# Keep the shared suite and the writer's prepared Perl key intact.
-# The reader retains its selected implementation across KeyUpdate.
-our $aes128_open;
-sub receive_suite ($suite) {
-    return $suite unless $aes128_open && $suite->{id} == 0x1301;
-    my $reader = { $suite->%*, open => $aes128_open };
-    delete $reader->@{qw(prepare batch_limit open_batch)};
-    return $reader;
-}
-
 sub cipher_suite ($id) {
     for my $suite (@suites) {
-        return $suite if $suite->{id} == $id;
+        next unless $suite->{id} == $id;
+        my $crypto = Perl::Pure::TLS::Native::backend();
+        return $suite unless $crypto && ($id == 0x1301 || $id == 0x1302);
+        # Keep the implementation fixed for the lifetime of the connection.
+        my $native = { $suite->%*, seal => sub { $crypto->seal(@_) }, open => sub { $crypto->open(@_) } };
+        delete $native->@{qw(prepare batch_limit open_batch)};
+        return $native;
     }
     die "Unsupported TLS cipher suite";
 }

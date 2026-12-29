@@ -4,24 +4,26 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use Perl::Pure::TLS::Client;
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite receive_suite);
+use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
 use Perl::Pure::TLS::Native;
 use Perl::Pure::TLS::Wire qw(message);
 use lib 't/lib';
 use Trace;
 
 my $aes = cipher_suite(0x1301);
-is receive_suite($aes), $aes, 'loading the module is opt-in';
+my $aes256 = cipher_suite(0x1302);
+my $cha = cipher_suite(0x1303);
+ok !Perl::Pure::TLS::Native::backend(), 'loading the module is opt-in';
 ok !exists $INC{'Perl/Pure/TLS/Native/Bridge.pm'}, 'no loader on the default path';
 
 {
     no warnings qw(once redefine);
-    local *Perl::Pure::TLS::Native::AESGCM::new = sub { die "load failed\n" };
-    local $INC{'Perl/Pure/TLS/Native/AESGCM.pm'} = __FILE__;
+    local *Perl::Pure::TLS::Native::Crypto::new = sub { die "load failed\n" };
+    local $INC{'Perl/Pure/TLS/Native/Crypto.pm'} = __FILE__;
     ok !Perl::Pure::TLS::Native->try_enable, 'optional initialization can fail';
     eval { Perl::Pure::TLS::Native->enable };
     like $@, qr/load failed/, 'explicit initialization fails visibly';
-    is receive_suite($aes), $aes, 'unavailable accelerator leaves Perl enabled';
+    is cipher_suite(0x1301), $aes, 'unavailable accelerator leaves Perl enabled';
 }
 
 unless ($ENV{PURE_TLS_TEST_NATIVE}) {
@@ -30,14 +32,14 @@ unless ($ENV{PURE_TLS_TEST_NATIVE}) {
 }
 
 ok(Perl::Pure::TLS::Native->enable, 'load and self-test the accelerator');
-my $reader = receive_suite($aes);
-isnt $reader->{open}, $aes->{open}, 'accelerated receiver';
-ok !$reader->{prepare} && !$reader->{open_batch}, 'no Perl key preparation or batches on receive';
-ok $aes->{prepare} && $aes->{open_batch}, 'original suite left intact';
-for (0x1302, 0x1303) {
-    my $suite = cipher_suite($_);
-    is receive_suite($suite), $suite, "$suite->{name} still uses Perl";
+for my $pure ($aes, $aes256) {
+    my $native = cipher_suite($pure->{id});
+    isnt $native->{open}, $pure->{open}, 'accelerated receiver';
+    isnt $native->{seal}, $pure->{seal}, 'accelerated writer';
+    ok !$native->{prepare} && !$native->{open_batch}, 'no Perl key preparation or batches';
+    ok $pure->{prepare} && $pure->{open_batch}, 'original suite left intact';
 }
+is cipher_suite(0x1303), $cha, 'ChaCha20-Poly1305 still uses Perl';
 
 my $record = 'Perl::Pure::TLS::Record';
 my %v = Trace::load();
@@ -46,8 +48,9 @@ my $client = bless {
     group => 29, private => $v{private}, first => { hello => $v{ch} },
 }, 'Perl::Pure::TLS::Client';
 $client->feed(pack('C n n/a*', 22, 0x0303, $v{sh}));
-is $client->{reader}{suite}{open}, $reader->{open}, 'ServerHello selects native reader';
-$reader = $client->{reader}{suite};
+my $reader = $client->{reader}{suite};
+isnt $reader->{open}, $aes->{open}, 'ServerHello selects native reader';
+isnt $client->{writer}{suite}{seal}, $aes->{seal}, 'ServerHello selects native writer';
 
 # Resume after CertificateVerify, as in t/client.t. The RFC's sample
 # certificate is too small for this client's certificate policy.
@@ -67,7 +70,7 @@ $client->feed($wire);
 is $client->read(100), 'beforeafter', 'receive across KeyUpdate';
 is $client->{reader}{suite}, $reader, 'KeyUpdate keeps the native receiver';
 is $client->drain, $record->new($v{c_ap}, $aes)->seal(22, message(24, "\0")),
-    'Perl writer acknowledges the key change';
+    'native writer acknowledges the key change';
 
 my $bad = $peer->seal(23, 'discard me');
 vec($bad, length($bad) - 1, 8) ^= 1;

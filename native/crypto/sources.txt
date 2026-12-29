@@ -9,3 +9,5 @@ bearssl/aes_ct64_enc.c
 bearssl/aes_x86ni.c
 bearssl/aes_x86ni_ctr.c
 bearssl/ghash_pclmul.c
+bearssl/ec_c25519_m62.c
+x25519.c

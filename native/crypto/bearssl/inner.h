@@ -1,4 +1,4 @@
-/* Excerpts from BearSSL 0.6. See LICENSE and ../README.md. */
+/* BearSSL excerpts. See LICENSE, ../README.md and ../X25519.md. */
 #ifndef BEARSSL_INNER_H
 #define BEARSSL_INNER_H
 
@@ -187,6 +187,50 @@ void br_gcm_get_tag_trunc(br_gcm_context *ctx, void *tag, size_t len);
 uint32_t br_gcm_check_tag_trunc(br_gcm_context *ctx,
 	const void *tag, size_t len);
 extern const br_aead_class br_gcm_vtable;
+
+/* Curve25519 m62 uses the native unsigned 128-bit type in GCC and Clang. */
+#if defined(__SIZEOF_INT128__) && __SIZEOF_INT128__ == 16
+#define BR_INT128 1
+#else
+#error "Need 128-bit integer support for BearSSL m62"
+#endif
+#define BR_UMUL128 0
+#define BR_EC_curve25519 29
+
+static inline void
+br_enc64le(void *dst, uint64_t x)
+{
+	unsigned char *buf;
+
+	buf = dst;
+	br_enc32le(buf, (uint32_t)x);
+	br_enc32le(buf + 4, (uint32_t)(x >> 32));
+}
+
+static inline uint64_t
+br_dec64le(const void *src)
+{
+	const unsigned char *buf;
+
+	buf = src;
+	return (uint64_t)br_dec32le(buf)
+		| ((uint64_t)br_dec32le(buf + 4) << 32);
+}
+
+typedef struct {
+	uint32_t supported_curves;
+	const unsigned char *(*generator)(int curve, size_t *len);
+	const unsigned char *(*order)(int curve, size_t *len);
+	size_t (*xoff)(int curve, size_t *len);
+	uint32_t (*mul)(unsigned char *G, size_t Glen,
+		const unsigned char *x, size_t xlen, int curve);
+	size_t (*mulgen)(unsigned char *R,
+		const unsigned char *x, size_t xlen, int curve);
+	uint32_t (*muladd)(unsigned char *A, const unsigned char *B, size_t len,
+		const unsigned char *x, size_t xlen,
+		const unsigned char *y, size_t ylen, int curve);
+} br_ec_impl;
+extern const br_ec_impl br_ec_c25519_m62;
 
 #ifdef BR_ENABLE_INTRINSICS
 #include "hardware.h"
