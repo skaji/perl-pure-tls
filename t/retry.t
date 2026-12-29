@@ -54,7 +54,7 @@ my sub offer ($raw) {
 
 my ($c, $ch1) = start();
 my $first = offer($ch1);
-is $first->{suites}, pack('n3', 0x1303, 0x1301, 0x1302), 'three supported suites in preference order';
+is $first->{suites}, pack('n3', 0x1301, 0x1303, 0x1302), 'three supported suites in preference order';
 my $ext = $first->{ext};
 is $ext->{43}, "\2\3\4", 'offer TLS 1.3 only';
 is $ext->{10}, pack('n3', 4, 29, 23), 'both supported groups';

@@ -100,11 +100,11 @@ boundaries and both Perl integer widths in future comparisons.
 The [AES-GCM implementation](history.md#2026-12-29--reusable-aes-gcm-contexts)
 uses packed AES counters and a bounded [tiled GHASH table](history.md#2026-12-29--faster-aes-rounds-and-tiled-ghash)
 per traffic direction. Run the [AES-GCM benchmarks](README.md#benchmark-aes-gcm)
-before changing the cipher order. Keep ChaCha20 first while short
-responses, table setup and concurrent memory use still favor it.
+before changing the cipher order. AES-128-GCM comes first for its throughput
+on large responses. The server can choose any offered suite.
 
 1. Measure the break-even transfer size across new and reused connections.
-   Include the fourth large record, which can pay for table construction,
+   Include the fourth and ninth records to capture deferred table setup,
    and changes in record size after the first table has been built.
 2. Investigate reducing GHASH setup latency and peak memory while retaining
    arbitrary lengths, fixed cache bounds and independent KeyUpdate state.
@@ -150,11 +150,6 @@ not operate an update service.
 
 ### Deferred features and decisions
 
-* **Cipher order.** Keep ChaCha20-Poly1305 first based on the
-  [original measurements](history.md#interoperability-and-test-coverage).
-  Revisit the order after the [record performance tests](#record-performance)
-  cover short and long transfers on several Perls. A server can choose
-  any suite the client offers.
 * **Session resumption.** HTTP keep-alive already reuses an open connection.
   Measure the cost of reconnecting to the same origin before caching
   [session tickets](https://www.rfc-editor.org/rfc/rfc9846.html#section-4.7.1).

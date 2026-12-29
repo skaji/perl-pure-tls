@@ -214,7 +214,7 @@ default bundle.
 
 It offers TLS 1.3 and HTTP/1.1 via ALPN. Key exchange uses X25519 or P-256
 after a HelloRetryRequest. Cipher suites in preference order are
-C<TLS_CHACHA20_POLY1305_SHA256>, C<TLS_AES_128_GCM_SHA256> and
+C<TLS_AES_128_GCM_SHA256>, C<TLS_CHACHA20_POLY1305_SHA256> and
 C<TLS_AES_256_GCM_SHA384>. Server authentication uses ECDSA with P-256 or
 P-384, or RSA-PSS with an RSA key of 2048 to 4096 bits. Certificate chains
 may mix these key types and may also use RSA PKCS#1 v1.5 signatures.

@@ -1025,3 +1025,21 @@ and 1,024 mixed-key records, rejecting 4,096 mutations each. A separate
 Node.js sender supplied eight equal records for every payload length
 from 1,024 through 4,096 bytes for both AES suites. All 49,168 records
 opened in order, including across a sequence carry.
+
+## 2026-12-29 — Prefer AES-128-GCM
+
+Offer AES-128-GCM, ChaCha20-Poly1305 and AES-256-GCM in that order.
+The throughput advantage on downloads outweighs the small difference
+on fresh short GETs for this client. The server still selects the suite.
+
+On the M4 with Perl 5.44.0, repeat the 10 MiB file benchmark with the
+normal three-suite ClientHello instead of the single-suite override.
+The Go fixture selected ChaCha20 before and AES-128-GCM after the change.
+Median times in milliseconds (five samples before, nine after) were:
+
+| Server writes | Connection | Before | After | IO::Socket::SSL (AES-128-GCM) |
+|---|---|---:|---:|---:|
+| 4 KiB | New | 1284.86 | 307.97 | 21.64 |
+| 4 KiB | Reused | 1252.28 | 279.78 | 18.25 |
+| 16 KiB | New | 951.54 | 282.69 | 12.74 |
+| 16 KiB | Reused | 912.91 | 243.19 | 11.05 |

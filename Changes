@@ -1,6 +1,7 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
+  - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.
   - Open up to eight buffered AES-GCM records of 1 to 4 KiB together
     and reduce GHASH setup time for short transfers.
   - Speed up P-256 and P-384 arithmetic, including ECDSA verification.

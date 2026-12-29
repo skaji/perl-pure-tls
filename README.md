@@ -89,7 +89,7 @@ negotiated suite.
 
 | Feature | Support |
 | --- | --- |
-| Cipher suites in preference order | `TLS_CHACHA20_POLY1305_SHA256`, `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384` |
+| Cipher suites in preference order | `TLS_AES_128_GCM_SHA256`, `TLS_CHACHA20_POLY1305_SHA256`, `TLS_AES_256_GCM_SHA384` |
 | Key exchange | X25519 initially, P-256 on HelloRetryRequest. Supports retries with cookies. |
 | Server CertificateVerify | ECDSA P-256 with SHA-256, ECDSA P-384 with SHA-384, RSA-PSS with SHA-256, SHA-384 or SHA-512 |
 | X.509 public keys | Uncompressed P-256 and P-384, RSA (`rsaEncryption`) from 2048 to 4096 bits |
