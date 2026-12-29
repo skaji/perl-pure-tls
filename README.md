@@ -116,11 +116,17 @@ back to another implementation or to unverified HTTPS.
 This project explores how far Perl alone can take a TLS 1.3 client.
 Speed is not a primary goal.
 
-In a [loopback benchmark](develop/README.md#benchmark-aes-gcm) on an Apple M4
-with Perl 5.44.0, downloading a 10 MiB file over HTTPS with Perl::Pure::TLS
-took about **16 times as long as with IO::Socket::SSL** for 4 KiB server
-writes and **22 times as long** for 16 KiB writes. Both clients used
-AES-128-GCM. The ratios were similar for new and reused connections.
+Downloading a 10 MiB file over HTTPS took about **16–22 times as long**
+with Perl::Pure::TLS as with IO::Socket::SSL. The table shows median
+download times from a [loopback benchmark](develop/README.md#benchmark-aes-gcm)
+on an Apple M4 with Perl 5.44.0. Both clients used AES-128-GCM.
+
+| Server writes | Connection | Perl::Pure::TLS | IO::Socket::SSL | Time ratio |
+| --- | --- | ---: | ---: | ---: |
+| 4 KiB | New | 316.20 ms | 19.98 ms | 15.8× |
+| 4 KiB | Reused | 282.54 ms | 17.88 ms | 15.8× |
+| 16 KiB | New | 285.54 ms | 13.02 ms | 21.9× |
+| 16 KiB | Reused | 248.28 ms | 11.32 ms | 21.9× |
 
 ## Tests
 
