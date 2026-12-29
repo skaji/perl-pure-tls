@@ -28,6 +28,8 @@ size_t pptls_transform(const unsigned char *in, size_t len, unsigned char *out, 
         out[0] = 1;
         return 1;
     }
+    if (op == 13)
+        return native_rsa(in, len, out, capacity);
     /* AES-GCM flags: hardware allowed, 256-bit key, seal. */
     if (op > 7) return SIZE_MAX;
     return native_aesgcm(in, len, out, capacity,

@@ -43,4 +43,25 @@ for my $case ([11, 32, $p256, sha256('sample')], [12, 48, $p384, sha384('sample'
     is $invoke->(substr($input, 0, -$width) . ("\0" x $width)), undef, "$name wrong digest";
 }
 
+# The RSA operation returns a modulus-width integer before padding checks.
+# With exponent 3 and input 2, the expected result is 8 for every width.
+my $rsa = pack 'CN', 13, 3;
+my $n = "\xff" x 256;
+my $sig = ("\0" x 255) . "\x02";
+for my $width (255, 256, 257, 512, 513) {
+    my $input = $rsa . ("\xff" x $width) . ("\0" x ($width - 1)) . "\x02";
+    my $expected = $width >= 256 && $width <= 512 ? ("\0" x ($width - 1)) . "\x08" : undef;
+    is $invoke->($input), $expected, "RSA modulus width $width";
+}
+my $minus_one = substr($n, 0, -1) . "\xfe";
+is $invoke->(pack('CN', 13, 65537) . $n . $minus_one), $minus_one, 'accept the largest in-range RSA input';
+for my $e (0, 1, 2, 0x80000001) {
+    is $invoke->(pack('CN', 13, $e) . $n . $sig), undef, "reject RSA exponent $e";
+}
+is $invoke->(chr(13)), undef, 'reject missing RSA payload';
+is $invoke->($rsa . $n . substr($sig, 1)), undef, 'reject unequal RSA field widths';
+is $invoke->($rsa . "\x7f" . substr($n, 1) . $sig), undef, 'reject 2047-bit RSA modulus';
+is $invoke->($rsa . $minus_one . $sig), undef, 'reject even RSA modulus';
+is $invoke->($rsa . $n . $n), undef, 'reject RSA signature equal to the modulus';
+
 done_testing;

@@ -1,4 +1,4 @@
-/* BearSSL i31 excerpts from src/inner.h and inc/bearssl_ec.h. See LICENSE. */
+/* BearSSL i31 excerpts from src/inner.h and inc/bearssl_{ec,rsa}.h. See LICENSE. */
 #ifndef BEARSSL_VERIFY_H
 #define BEARSSL_VERIFY_H
 
@@ -158,5 +158,18 @@ extern const br_ec_impl br_ec_prime_i31;
 uint32_t br_ecdsa_i31_vrfy_raw(const br_ec_impl *impl,
     const void *hash, size_t hash_len, const br_ec_public_key *pk,
     const void *sig, size_t sig_len);
+
+#define BR_MAX_RSA_SIZE 4096
+
+typedef struct {
+    unsigned char *n;
+    size_t nlen;
+    unsigned char *e;
+    size_t elen;
+} br_rsa_public_key;
+
+uint32_t br_i31_modpow_opt(uint32_t *x, const unsigned char *e, size_t elen,
+    const uint32_t *m, uint32_t m0i, uint32_t *tmp, size_t twlen);
+uint32_t br_rsa_i31_public(unsigned char *x, size_t xlen, const br_rsa_public_key *pk);
 
 #endif

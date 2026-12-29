@@ -39,7 +39,6 @@
             "Errno" : "0",
             "Exporter" : "0",
             "MIME::Base64" : "0",
-            "Math::BigInt" : "0",
             "POSIX" : "0",
             "Perl::Standalone::Native" : "v0.1.0",
             "Socket" : "0",
@@ -59,6 +58,7 @@
             "IO::Socket::INET" : "0",
             "IPC::Open2" : "0",
             "JSON::PP" : "0",
+            "Math::BigInt" : "0",
             "Test::More" : "0",
             "lib" : "0"
          }

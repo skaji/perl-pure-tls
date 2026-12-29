@@ -95,6 +95,16 @@ sub ecdsa_verify ($self, $point, $signature, $digest) {
     return 1;
 }
 
+sub rsa_public ($self, $exponent, $modulus, $signature) {
+    for ($modulus, $signature) {
+        die "RSA requires byte strings" if !defined || ref || utf8::is_utf8($_);
+    }
+    die "Invalid RSA signature length" unless length($signature) == length($modulus);
+    my $result = $self->{invoke}->(pack('CN', 13, $exponent) . $modulus . $signature);
+    die "Invalid RSA public operation\n" unless defined($result) && length($result) == length($modulus);
+    return $result;
+}
+
 sub self_test ($self) {
     # RFC 8448 section 3, client close_notify, and the first two
     # alternative-suite records from t/record.t (Node.js).

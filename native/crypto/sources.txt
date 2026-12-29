@@ -37,3 +37,5 @@ bearssl/ec_prime_i31.c
 bearssl/ecdsa_i31_bits.c
 bearssl/ecdsa_i31_vrfy_raw.c
 verify.c
+bearssl/i31_modpow2.c
+bearssl/rsa_i31_pub.c
