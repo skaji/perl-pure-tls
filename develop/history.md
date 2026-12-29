@@ -954,3 +954,74 @@ lengths and 1,024 mixed-key records and rejected all 4,096 mutations.
 The i686 QEMU run and both threaded Perls passed 298 AES, record and
 X25519 assertions. The macOS offline suite passed 1,037 assertions on
 stock HTTP::Tiny and 1,080 with the fork on Perl 5.44.0.
+
+## 2026-12-29 — Eight short AES records, smaller initial GHASH tables and EC carries
+
+Compared with 7821918 on an M4 using Perl 5.44.0 and the HTTP::Tiny
+fork at 6944537. These are medians of nine verified 10 MiB file
+downloads per case (`download 9 --file`, loopback, TLS_AES_128_GCM_SHA256).
+Each run discarded a warm-up. The last column uses the SSL client in
+the same run as the updated Perl client. Times are milliseconds.
+
+| Server write | Connection | Before | After | IO::Socket::SSL |
+|---|---|---:|---:|---:|
+| 4 KiB | New | 364.21 | 314.23 | 20.67 |
+| 4 KiB | Reused | 323.68 | 276.23 | 18.68 |
+| 16 KiB | New | 291.48 | 288.74 | 13.24 |
+| 16 KiB | Reused | 251.98 | 250.66 | 11.61 |
+
+The throughput gain was 17% for reused 4 KiB writes. The difference at
+16 KiB was within run-to-run variation. The benchmark process peaked
+at 81.25 MiB before and 79.28 MiB after. Those peaks include HTTP
+clients and verification buffers. The larger layouts do cost memory
+per active key. In a separate test retaining 16 AES-128 readers after
+two groups of eight 4 KiB records each, median peak RSS across five
+processes rose from 27.86 to 32.39 MiB (about 290 KiB per reader).
+
+* About 98% of records already arrived in groups of four in the original
+  loopback tests. Timers around AES rounds, conversion back to bytes and
+  GHASH accounted for most of the time. Reordering ShiftRows, reusing
+  string temporaries and changing the output transpose did not yield a
+  reproducible win. A buffer offset microbenchmark saved less than
+  0.01 ms per 10 MiB. Keep the existing nonblocking 128 KiB read limit.
+* Use eight records only when all eight matching headers and bodies are
+  already present and the low sequence word will not wrap. Keep separate
+  authentication checks and replay control records in order. Sixteen
+  records improved M4 times slightly over eight but used more memory
+  and did not improve the arm64 Linux trial. Wider batches for 16 KiB
+  records also increased peak RSS without a consistent benefit.
+* Keep the existing GHASH tile dimensions. For large inputs a 24-block
+  starting table cuts the cumulative cost of the first four GHASH calls
+  from 2.67 to 0.60 ms at 4 KiB and from 6.95 to 1.52 ms at 16 KiB.
+  Building the largest tables is deferred until at least the ninth
+  input over 384 padded bytes. The maximum table size is unchanged.
+* On 64-bit integer builds with arithmetic right shifts, propagate
+  signed EC carries with shifts and masks. Traverse limbs directly
+  during multiplication. Seven-sample median ECDSA verification times
+  with parsed keys fell from 143 to 111 ms for P-256 and from 360 to
+  275 ms for P-384. The RSA loop variants did not help. The fixture
+  above uses RSA and X25519 so it does not measure the EC improvement.
+
+With `https 5 sizes`, fresh 1 and 16 KiB GETs took 35.02 and 36.57 ms
+with AES-128-GCM versus 34.13 and 36.35 ms with ChaCha20-Poly1305.
+At 100 KiB the times were 41.09 and 46.80 ms. Reused 1 MiB GETs took
+28.76 and 124.44 ms. Keep the existing short-request preference for
+now. The server chooses the suite before the response size is known.
+
+On arm64 Linux, five-sample medians for reused file downloads fell
+from 397 to 358 ms at 4 KiB and from 320 to 313 ms at 16 KiB. The
+x86-64 VM slowed down during the comparison, including an eightfold
+change in the IO::Socket::SSL control. Exclude that run from speedup
+estimates.
+
+Offline suites passed on macOS Perl 5.24 through 5.44 (all eleven
+stable series) and on Linux arm64 and x86-64. The i386 Debian Perl
+5.40.1 build passed 499 checks in seven files. It has 32-bit pointers
+and 64-bit integers. The EC fallback was also exercised separately
+by disabling WIDE in a temporary copy. Public network tests were off.
+
+Both Perl 5.24.4 and 5.44.0 matched Node.js for all 16,625 lengths
+and 1,024 mixed-key records, rejecting 4,096 mutations each. A separate
+Node.js sender supplied eight equal records for every payload length
+from 1,024 through 4,096 bytes for both AES suites. All 49,168 records
+opened in order, including across a sequence carry.

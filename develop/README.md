@@ -118,8 +118,8 @@ perl -Ilib develop/check-aesgcm.pl all
   AES-128-GCM records. Each row times one complete batch, including
   tag checks, using fixed test inputs and a warmed key.
 * `records` compares warmed contexts with ChaCha20-Poly1305. Omitting the
-  byte count also exercises mixed lengths under one key. `all` includes
-  these three modes. Timings are medians after one discarded sample.
+  byte count also exercises mixed lengths under one key. `all` runs
+  `raw`, `stages` and `records`. Timings are medians after one discarded sample.
   Fixed inputs and repeated nonces are for measurement only.
 * `https` times the first GET on a new connection and later GETs on one
   verified connection. Append `short`, `4` or `16` to select one case.

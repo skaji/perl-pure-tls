@@ -1,6 +1,9 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
+  - Open up to eight buffered AES-GCM records of 1 to 4 KiB together
+    and reduce GHASH setup time for short transfers.
+  - Speed up P-256 and P-384 arithmetic, including ECDSA verification.
   - Process consecutive AES-GCM application records together and reduce
     X25519 and RSA verification time on Perls with 64-bit integers.
   - Speed up AES-GCM records with packed counters and bounded GHASH
