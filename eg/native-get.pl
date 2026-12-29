@@ -1,0 +1,27 @@
+use v5.24;
+use warnings;
+use experimental qw(lexical_subs signatures);
+
+use Getopt::Long qw(GetOptions);
+use HTTP::Tiny;
+use Perl::Pure::TLS::Native;
+
+my ($native, $pure, $peer);
+die "Usage: $0 [--native | --pure] [--peer IP] https://host/path\n"
+    unless GetOptions('native' => \$native, 'pure' => \$pure, 'peer=s' => \$peer)
+        && !($native && $pure) && @ARGV == 1 && $ARGV[0] =~ m{\Ahttps://}i;
+die "Load the HTTP::Tiny fork first\n" unless HTTP::Tiny->can('SSL_backend');
+my $active = $pure ? 0 : $native ? Perl::Pure::TLS::Native->enable
+                                 : Perl::Pure::TLS::Native->try_enable;
+say STDERR 'AES-128-GCM receive: ' . ($active ? 'native' : 'perl');
+
+my $http = HTTP::Tiny->new(
+    SSL_backend => 'Perl::Pure::TLS', verify_SSL => 1, max_redirect => 0,
+    proxy => undef, http_proxy => undef, https_proxy => undef,
+);
+my $res = $http->get($ARGV[0], defined($peer) ? { peer => $peer } : {});
+die $res->{content} if $res->{status} == 599;
+die "GET failed: $res->{status} $res->{reason}\n" unless $res->{success};
+binmode STDOUT, ':raw' or die "Set output mode: $!";
+print $res->{content} or die "Write response: $!";
+close STDOUT or die "Close output: $!";

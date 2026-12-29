@@ -14,6 +14,19 @@
    },
    "name" : "Perl-Pure-TLS",
    "optional_features" : {
+      "native" : {
+         "description" : "Load optional embedded native images on Linux and macOS",
+         "prereqs" : {
+            "runtime" : {
+               "requires" : {
+                  "Compress::Raw::Zlib" : "0",
+                  "Config" : "0",
+                  "DynaLoader" : "0",
+                  "File::Temp" : "0"
+               }
+            }
+         }
+      },
       "windows" : {
          "description" : "Native Windows entropy and default trust bundle from Strawberry Perl",
          "prereqs" : {
@@ -94,6 +107,18 @@
       },
       "Perl::Pure::TLS::KeySchedule" : {
          "file" : "lib/Perl/Pure/TLS/KeySchedule.pm"
+      },
+      "Perl::Pure::TLS::Native" : {
+         "file" : "lib/Perl/Pure/TLS/Native.pm"
+      },
+      "Perl::Pure::TLS::Native::AESGCM" : {
+         "file" : "lib/Perl/Pure/TLS/Native/AESGCM.pm"
+      },
+      "Perl::Pure::TLS::Native::Bridge" : {
+         "file" : "lib/Perl/Pure/TLS/Native/Bridge.pm"
+      },
+      "Perl::Pure::TLS::Native::Memfd" : {
+         "file" : "lib/Perl/Pure/TLS/Native/Memfd.pm"
       },
       "Perl::Pure::TLS::PKIX" : {
          "file" : "lib/Perl/Pure/TLS/PKIX.pm"

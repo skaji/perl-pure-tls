@@ -6,6 +6,7 @@ package Perl::Pure::TLS::Client;
 
 use experimental qw(bitwise);
 use Digest::SHA ();
+use Perl::Pure::TLS::CipherSuite qw(receive_suite);
 use Perl::Pure::TLS::EC ();
 use Perl::Pure::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
 use Perl::Pure::TLS::PKIX ();
@@ -86,7 +87,7 @@ my sub receive_hello ($self, $body, $raw) {
     $self->{master} = master_secret($secret);
     $self->{client_hs} = expand_label($secret, 'c hs traffic', $hash);
     $self->{server_hs} = expand_label($secret, 's hs traffic', $hash);
-    $self->{reader} = Perl::Pure::TLS::Record->new($self->{server_hs}, $suite);
+    $self->{reader} = Perl::Pure::TLS::Record->new($self->{server_hs}, receive_suite($suite));
     $self->{writer} = Perl::Pure::TLS::Record->new($self->{client_hs}, $suite);
     $self->{state} = 'EncryptedExtensions';
 }
@@ -107,7 +108,9 @@ my sub finish_handshake ($self, $body, $before) {
     $self->{outgoing} .= $self->{writer}->seal(22, $response);
 
     my $master = delete $self->{master};
-    $self->{reader} = Perl::Pure::TLS::Record->new(expand_label($master, 's ap traffic', $hash), $self->{suite});
+    $self->{reader} = Perl::Pure::TLS::Record->new(
+        expand_label($master, 's ap traffic', $hash), $self->{reader}{suite}
+    );
     $self->{writer} = Perl::Pure::TLS::Record->new(expand_label($master, 'c ap traffic', $hash), $self->{suite});
     $self->{state} = 'connected';
 }

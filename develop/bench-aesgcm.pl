@@ -10,8 +10,9 @@ use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
 
 # Run from the checkout root. The raw and https modes also work with
 # pre-optimization modules on the library path.
-my ($mirror, $fixture);
-GetOptions('file' => \$mirror, 'fixture=s' => \$fixture) or die "Invalid benchmark options\n";
+my ($mirror, $fixture, $native, $no_reference);
+GetOptions('file' => \$mirror, 'fixture=s' => \$fixture, 'native' => \$native,
+    'no-reference' => \$no_reference) or die "Invalid benchmark options\n";
 my $mode = shift // 'all';
 my $runs = shift // 5;
 my $size = shift;
@@ -23,11 +24,14 @@ die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
   . "       $0 batches [runs]\n"
   . "       $0 https [runs] [short|4|16|sizes]\n"
   . "       $0 download|ktls [runs] [short|4|16] [--file]\n"
+  . "       Add --native to download for native AES-128-GCM receive.\n"
+  . "       Add --no-reference to download to omit IO::Socket::SSL.\n"
   . "       $0 workers [runs] [both|4|16] [workers] [--file]\n"
   . "       Use --fixture PATH for a prebuilt HTTPS server.\n"
   . "       $0 memory [contexts] [bytes]\n"
     unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|batches|https|download|ktls|workers|memory)\z/
         && ($mode ne 'batches' || !defined $size)
+        && (!($native || $no_reference) || $mode eq 'download')
         && (!$mirror || ($download && ($size // '') ne 'short'))
         && (!defined($fixture) || $download || $mode eq 'https')
         && $runs =~ /\A(?:0|[1-9][0-9]*)\z/ && ($runs || $mode eq 'memory')
@@ -94,7 +98,7 @@ my sub https () {
     for my $case (
         ['Perl::Pure::TLS', 0x1301],
         $download ? () : (['Perl::Pure::TLS', 0x1303]),
-        ['IO::Socket::SSL', 0x1301],
+        $no_reference ? () : (['IO::Socket::SSL', 0x1301]),
     ) {
         my ($backend, $id) = $case->@*;
         my $suite = cipher_suite($id)->{name};
@@ -181,6 +185,12 @@ if ($mode eq 'memory') {
 }
 
 say "Median of $runs samples";
+if ($native) {
+    my $start = time;
+    require Perl::Pure::TLS::Native;
+    Perl::Pure::TLS::Native->enable;
+    printf "Native AES-128-GCM receive enabled in %.2f ms\n", (time - $start) * 1000;
+}
 if ($experiment) {
     # Keep the checkout-only backend local to this benchmark. HTTP::Tiny
     # continues to handle trust, deadlines and connection reuse as usual.
