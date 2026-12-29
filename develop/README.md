@@ -10,13 +10,13 @@ tests below.
   design questions and features we chose to defer.
 * The [development log](history.md) records past decisions, measurements
   and test environments. Each entry describes the code at that milestone.
-* The [native acceleration proposal](native.md) covers single-file distribution,
-  the reusable Perl bridge and experiments with native cryptographic primitives.
+* The [optional native build](native.md) produces a standalone HTTPS client.
+  It includes a reusable byte bridge and precompiled record and key exchange code.
 * The [agent workflow](agents.md) covers parallel implementation,
   independent tests and integration.
 
 Use a Git checkout for development. The distribution archive excludes
-`develop/`, `eg/` and `xt/`.
+`develop/`, `eg/`, `native/` and `xt/`.
 
 ## Scope of pure Perl
 

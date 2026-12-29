@@ -89,6 +89,11 @@ meaning. Use the instance method to check the selected backend.
 
 ### Record performance
 
+The [optional native backend](native.md) accelerates record protection
+for all three suites and X25519. It leaves the default Perl path intact.
+Before enabling a new Perl release, test the bridge on both threaded and
+non-threaded builds and check the final binary's dependencies.
+
 Use the [ChaCha20 benchmarks](README.md#benchmark-chacha20) to track
 block generation, Poly1305, authenticated decryption and loopback
 downloads separately. The [bitsliced implementation](history.md#2026-12-28--bitsliced-chacha20)

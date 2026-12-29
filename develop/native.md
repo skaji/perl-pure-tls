@@ -1,12 +1,14 @@
 # Optional native acceleration for a fatpacked TLS client
 
-The goal is to distribute a tool such as cpm as one Perl script that can
-download packages over verified HTTPS. Keep the current Perl implementation
-available everywhere it works today. Embed small, prebuilt shared objects
-to accelerate selected cryptographic operations on supported systems.
+The [example](../eg/native-get.pl) can now ship as one Perl script with
+prebuilt images for Linux and macOS on amd64 and arm64. It uses the
+[HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
+TLS client as the Perl-only example. The normal library defaults to Perl.
+Building a native script is an explicit development step.
 
-This is a proposal. The experiments below ran outside the repository.
-The client does not yet ship a native backend.
+**Experimental.** An incompatible native image can crash Perl. Neither
+the client nor this integration has had an independent security audit.
+Do not use it to protect sensitive data.
 
 ## User experience
 
@@ -20,101 +22,205 @@ The client does not yet ship a native backend.
 | Should | Provide fast HTTPS transfers, including on reused connections. |
 | Nice to have | Avoid extracting files at runtime. |
 
-The build machine can use a compiler. The script must carry any native code
-it needs. A temporary file at runtime is acceptable. The client still needs
-trusted roots for certificate verification. The current Strawberry Perl
-exceptions in [the development notes](README.md#scope-of-pure-perl) describe
-existing Windows behavior. The initial native targets are Linux and macOS
-on amd64 and arm64.
+The user still needs trusted roots. Set `SSL_CERT_FILE` to a PEM bundle
+if the system bundle cannot be found. The existing [Strawberry Perl
+exceptions](README.md#scope-of-pure-perl) apply on Windows.
 
-## Implementation goals
+## Use the script
 
-### A reusable Perl bridge
+Only copy `build/native-get.pl` to the target machine. No companion
+directory, compiler, OpenSSL, CPAN install or external command is required.
 
-Start under `lib/Perl/Pure/TLS/`. Keep binary selection, loading and the
-byte-string calling convention independent of TLS so other fatpacked tools
-can reuse them. Aim for one binary per OS and CPU architecture across Perl
-versions and threaded and non-threaded builds.
+```sh
+perl native-get.pl --check
+perl native-get.pl --native --check
+perl native-get.pl https://www.google.com/ >page.html
+perl native-get.pl --pure https://www.google.com/ >page-perl.html
+```
 
-Use core `DynaLoader` to register an XSUB. The prototype forwards the
-incoming arguments to a Perl helper through `Perl_call_pv`. The helper
-collects the bytes in a dynamically scoped package variable. C reads the
-input and sets the output through `Perl_get_sv`, `Perl_sv_2pv_flags` and
-`Perl_sv_setpvn`. Localizing both variables lets nested calls restore the
-outer state. This avoids inspecting Perl's internal structures or calling
-an unrelated XSUB to consume the stack mark.
+The example reports the selected backend on stderr. It writes the body
+of a successful HTTPS GET to stdout and disables proxies and redirects.
+`--check` initializes the client without opening a connection.
+`--native` requires the embedded accelerator. `--pure` skips the loader
+entirely. By default the script tries native initialization once, then uses
+Perl if initialization failed. A record authentication error is always fatal.
 
-The bridge still depends on Perl's ABI. Reusing the incoming mark for
-[the callback](https://perldoc.perl.org/perlcall) is an implementation
-assumption. The prototype selects entry points by `usemultiplicity` and
-the return type of `Perl_call_pv`, which changed from I32 to SSize_t in
-Perl 5.40. Test new Perl releases before enabling binaries for them.
-An ABI mismatch can crash the interpreter before Perl can catch an error.
+## Build from a checkout
 
-### Loading embedded binaries
+Use a trusted checkout on a build machine with Perl, a C compiler, the
+platform linker and inspection tools. The packer uses only core modules.
+Go 1.18 or later runs the offline HTTPS fixture. Set `http` to the fork's
+`lib` directory. The example below builds one host image.
 
-* Establish a portable baseline with a securely created temporary file
-  and [DynaLoader](https://perldoc.perl.org/DynaLoader). Test cleanup,
-  unwritable directories and filesystems that prohibit executable mappings.
-* On Linux, investigate an anonymous memory file via
-  [memfd_create](https://man7.org/linux/man-pages/man2/memfd_create.2.html)
-  where system policy permits it.
-* On macOS, investigate alternatives to extraction. Apple's
-  [dyld implementation](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/DyldAPIs.cpp#L3444-L3496)
-  writes a temporary file even for a memory image passed to NSLinkModule.
+```sh
+http=../HTTP-Tiny/lib
+perl develop/build-native.pl
+target=$(perl -Ilib -MPerl::Pure::TLS::Native::Bridge -e 'print Perl::Pure::TLS::Native::Bridge::target()')
+perl develop/embed-native.pl "$target"
+perl develop/fatpack-native.pl "$http" >build/native-get.pl
+perl build/native-get.pl --native --check
+PURE_TLS_TEST_NATIVE=1 prove -I"$http" -Ibuild/lib -Ibuild/test -lr t xt
+```
 
-A Perl scalar filehandle alone does not provide the OS path expected by
-DynaLoader. Loading directly from a fatpacked script remains untested.
+For all four targets, run `perl develop/build-native.pl arm64` and
+`perl develop/build-native.pl amd64` on **each** OS at the same revision.
+The macOS build uses Apple Clang with a macOS 11 deployment target.
+Linux cross-builds expect `aarch64-linux-gnu-` or `x86_64-linux-gnu-`
+GCC and binutils. Bring the resulting `build/tls-*` and `build/reverse-*`
+files together under one `build/` directory. Then run the following.
 
-### Native cryptographic primitives
+```sh
+perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64
+perl develop/fatpack-native.pl "$http" >build/native-get.pl
+```
 
-Keep the TLS state machine, record framing and certificate policy in Perl.
-Start with AES-GCM record protection through [CipherSuite.pm](../lib/Perl/Pure/TLS/CipherSuite.pm).
-Keep authentication and decryption together. Release plaintext only after
-successful authentication. Consider ChaCha20-Poly1305, X25519 and P-256
-key exchange next.
+The [embedding step](embed-native.pl) checks the object format, CPU and
+entry point names, compresses each binary separately, encodes it with
+Base64 and includes the license
+notices. The [packer](fatpack-native.pl) combines the TLS modules, the
+generated `Images.pm`, the fork's `HTTP/Tiny.pm` and the entry script.
+It adds an `@INC` hook that opens each bundled module from memory.
+The reverse-bytes test image stays in `build/test`. No generated binary
+is tracked by Git. Build from a checkout because the distribution archive
+excludes the native sources and development tools.
 
-Prefer an existing, independently reviewed implementation that can be
-vendored with minimal changes. Check its license, review history, upstream
-maintenance, timing properties and supported CPUs. Write our own C
-implementation only if no suitable external implementation fits.
+To package another program, pass its path as the second argument to
+`develop/fatpack-native.pl`. The program must supply any additional
+non-core dependencies. Enable acceleration before making connections.
 
-* Keep the computation independent of libc. Inspect the final shared
-  object's dependencies, undefined symbols and symbol versions. Compilers
-  can introduce library calls even when the source contains none.
-* Measure the size of each binary and the total increase in the fatpacked
-  script after encoding all targets. Include startup time in comparisons.
-* Run published vectors, compare against the Perl implementation and test
-  malformed inputs, failed authentication and key changes.
+```perl
+use Perl::Pure::TLS::Native;
+my $active = Perl::Pure::TLS::Native->try_enable;
+```
 
-Native code can help with constant-time comparisons and secret-dependent
-arithmetic. Review the compiled code and data handling across the bridge.
-Passing vectors alone cannot establish timing safety or production readiness.
-For optional acceleration, keep the Perl path available when native code
-is unavailable. If a caller requires a native security property, fail
-explicitly instead of silently falling back. Never retry failed authentication
-with another backend.
+Use `Perl::Pure::TLS::Native->enable` instead when startup must fail if the
+accelerator cannot load or fails a self-test. Pass `'file'` to either method
+on the first call to avoid `memfd_create`. Selection is per interpreter.
+A successful setup stays active. Existing record contexts keep their
+original implementation. This API makes no timing guarantees.
 
-## What the prototypes established
+## Reusable byte bridge
 
-* **Perl compatibility.** One macOS arm64 bundle passed on threaded and
-  non-threaded builds of every stable Perl series from 5.24 through 5.44,
-  plus system Perl 5.34.1. The Linux arm64 build passed on Perl 5.42.3.
-  Checks included repeated calls, nested calls, exceptions and invalid tags.
-* **libc independence.** One Linux arm64 shared object ran on glibc Perl
-  5.42.3 and musl Perl 5.40.4. It reversed bytes and imported only the four
-  Perl symbols above. Repeat this test with the chosen cryptographic code.
-* **Throughput.** Replacing only AES-128-GCM receive processing in the
-  [loopback download benchmark](README.md#benchmark-aes-gcm) gave the
-  following medians on macOS arm64, Perl 5.44.0, with 10 MiB downloads
-  and 16 KiB server writes. The rows came from separate runs.
+[Bridge.pm](../lib/Perl/Pure/TLS/Native/Bridge.pm) and
+[bridge.c](../native/bridge.c) know only about byte strings.
+The [reverse operation](../native/reverse.c) demonstrates the interface
+without TLS. A trusted image set maps each target to a SHA-256 digest and
+encoded content. `Bridge->load($operation, $images)` returns a callable
+that takes one byte string and returns bytes on success or `undef` on
+operation failure. An empty string is a successful result. The C
+[transform](../native/bridge.h) receives the input length and output capacity.
 
-| Receive implementation | Samples | New connection | Reused connection |
-| --- | ---: | ---: | ---: |
-| Pure Perl | 5 | 270.38 ms | 233.50 ms |
-| Native via Perl_call_pv | 9 | 43.42 ms | 10.11 ms |
+* The loader checks the Perl version, integer widths, byte order and
+  platform. It accepts the 64-bit little-endian targets above with stable
+  Perl series 5.24 through 5.44. It declines taint mode and builds that
+  advertise `-DPERL_RC_STACK` in `ccflags`. Test newer releases before
+  widening the gate. The digest detects packaging errors. It cannot
+  authenticate an untrusted script.
+* On Linux the loader first attempts a sealed, close-on-exec
+  [anonymous file](https://man7.org/linux/man-pages/man2/memfd_create.2.html).
+  It checks the executable's ELF header before using an architecture-specific
+  syscall number. It respects [non-executable memfd policy](https://docs.kernel.org/userspace-api/mfd_noexec.html).
+  The descriptor remains open because the dynamic linker may cache
+  `/proc/self/fd/N` by name. A worker thread uses a unique file instead
+  because its interpreter can exit before the process. A sandbox that kills
+  a process on a forbidden syscall requires selecting `'file'` or Perl up front.
+* macOS and the Linux fallback use a private `File::Temp` file under
+  root-owned `/tmp`. A group- or world-writable parent must have the sticky
+  bit. The handle leaves scope immediately after loading, including on
+  errors. Read-only and `noexec` mounts can prevent this path from working.
+  Apple's [dyld source](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/DyldAPIs.cpp)
+  also writes a temporary file for memory images passed to `NSLinkModule`.
+* Core [DynaLoader](https://perldoc.perl.org/DynaLoader) installs the XSUB.
+  It forwards its incoming argument to a [Perl callback](https://perldoc.perl.org/perlcall)
+  through `Perl_call_pv`. Two dynamically localized scalars carry input
+  and output through `Perl_get_sv`, `Perl_sv_2pv_flags` and `Perl_sv_setpvn`.
+  This lets nested calls restore the outer values without dereferencing
+  interpreter structures.
 
-The speed experiment used OpenSSL's EVP implementation as a benchmark.
-Static linking still produced a roughly 4.2 MiB macOS bundle and a Linux
-build with glibc dependencies. The next milestone is to repeat the benchmark
-with a small OpenSSL-free implementation loaded from a single script.
+One image contains four entry points for each operation, selected by
+`usemultiplicity` and the change in `Perl_call_pv`'s return type from
+`I32` to `SSize_t` in Perl 5.40. Reusing the incoming stack mark remains
+an implementation assumption. A startup self-test cannot catch a fatal
+ABI mismatch. The build checks the actual undefined symbols and shared
+library dependencies. Linux builds link without libc. macOS uses the
+system loader and libSystem.
+
+## TLS integration
+
+[CipherSuite.pm](../lib/Perl/Pure/TLS/CipherSuite.pm) selects the record
+implementation. [X25519.pm](../lib/Perl/Pure/TLS/X25519.pm) routes public
+key generation and shared-secret computation through the same image.
+The handshake, transcript, key schedule, sequence numbers, record framing,
+certificate verification and P-256 key exchange stay in Perl.
+
+Prefer a small, maintained external implementation with a review history,
+a compatible license and documented timing assumptions. Consider writing
+a primitive in C only if no suitable external implementation fits.
+The [native adapters](../native/crypto/README.md) use selected BearSSL
+sources for AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 and X25519.
+The image includes portable AES and GHASH as well as CPU-specific paths.
+An AEAD call authenticates the whole tag before releasing plaintext.
+Startup checks all three suites against known records, including modified
+tags, and checks X25519 against RFC 7748. A passing test suite does not
+establish constant-time execution or secure erasure of copies in Perl.
+See the adapter notes for source revisions, license terms, CPU assumptions
+and stack usage.
+
+## Measurements
+
+Medians in milliseconds from nine timed samples after one warm-up.
+All three systems used the same four-target images. The loopback benchmark
+verified the server certificate and downloaded 10 MiB to a temporary file
+with 16 KiB server writes, using TLS_AES_128_GCM_SHA256. The timed transfer
+starts after loading the backend. New connections include the handshake.
+
+| System | Perl | New, Perl | New, native | Reused, Perl | Reused, native |
+| --- | --- | ---: | ---: | ---: | ---: |
+| macOS arm64 | 5.44.0 | 282.14 | 35.35 | 246.72 | 17.05 |
+| Linux arm64 | 5.42.3 | 358.38 | 31.06 | 317.49 | 14.41 |
+| Linux amd64 | 5.40.1 | 818.95 | 77.60 | 693.93 | 42.92 |
+
+For a short-lived tool, process startup matters. The following medians
+include launching Perl and exiting, either with `--check` or with a single
+verified 1 KiB GET. Each sample starts a new process. On this Mac the
+temporary-image load outweighed the handshake savings for one small GET.
+
+| System | Startup, Perl | Startup, native | GET, Perl | GET, native |
+| --- | ---: | ---: | ---: | ---: |
+| macOS arm64 | 37.78 | 71.10 | 72.95 | 89.18 |
+| Linux arm64 | 31.50 | 34.54 | 66.38 | 52.75 |
+| Linux amd64 | 102.19 | 111.55 | 173.98 | 146.28 |
+
+The example was 345,600 bytes. The generated image module contributed
+121,264 bytes after packing, including the license notices and module
+wrapper. These sizes vary with compiler, linker and revisions.
+
+| Target | Raw bytes | Compressed Base64 bytes including line breaks |
+| --- | ---: | ---: |
+| darwin-arm64 | 68,704 | 24,426 |
+| darwin-amd64 | 47,560 | 27,279 |
+| linux-arm64 | 66,728 | 32,823 |
+| linux-amd64 | 58,688 | 33,512 |
+
+Reproduce from the checkout with the generated four-target image module.
+
+```sh
+go build -o build/fixture develop/server.go
+perl develop/fatpack-native.pl "$http" develop/bench-aesgcm.pl >build/bench.pl
+perl build/bench.pl download 9 16 --file --fixture build/fixture --no-reference
+perl build/bench.pl download 9 16 --file --fixture build/fixture --no-reference --native
+PURE_TLS_FIXTURE=build/fixture perl develop/bench-native-startup.pl 9
+```
+
+The transfer benchmark uses the checkout's `t/lib/Loopback.pm`. The startup
+benchmark launches the standalone script. See the [development log](history.md)
+for test environments and remaining work.
+
+## Earlier prototypes
+
+The original macOS arm64 experiment replaced only AES-128-GCM receive
+processing with OpenSSL EVP. On Perl 5.44.0 a 10 MiB loopback download
+took 43.42 ms on a new connection and 10.11 ms on a reused connection.
+The static bundle was roughly 4.2 MiB, and Linux builds still depended
+on glibc. These figures came from separate runs with a different prototype.
+The current script uses no OpenSSL code.

@@ -21,6 +21,11 @@ certificates (a CA bundle).
   and reads the CA bundle from `Mozilla::CA`. It does not use the Windows
   certificate store.
 
+For a single-file tool, the [optional native build](develop/native.md)
+embeds precompiled AES-GCM, ChaCha20-Poly1305 and X25519 code for Linux
+and macOS on amd64 and arm64. It keeps the Perl fallback. The normal
+library and the examples below use Perl by default.
+
 ## Try it with HTTP::Tiny
 
 The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) adds the

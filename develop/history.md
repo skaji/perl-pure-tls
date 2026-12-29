@@ -1088,3 +1088,80 @@ Verified 10 MiB loopback file downloads with AES-128-GCM
 
 Reused 16 KiB downloads took longer in all five pairs (0.4% to 4.4%).
 For the other three cases the direction varied between pairs.
+
+## 2026-12-29 — Optional native images for a single HTTPS script
+
+The [build and benchmark notes](native.md) describe the four-target script,
+the startup tradeoff and the compatibility gate. The checkout still works
+without a compiler or generated files. HTTP::Tiny needed no changes.
+The integration checks used the fork at `6944537`.
+
+### Implementation and checks
+
+* A reverse-bytes image exercises the same XSUB bridge as the TLS image.
+  It tests binary data, repeated and nested calls, exceptions, cloned
+  interpreters, operation mismatch and cleanup. A worker that loaded a
+  Linux memfd could exit while the dynamic linker retained its fd pathname.
+  A later load in the main interpreter then picked up the wrong image.
+  We now retain each mapping and its fd even on a symbol lookup error.
+  Worker interpreters use unique temporary files. Operation names are
+  part of the exported symbols.
+* Linux tests confirmed anonymous executable mappings, the file fallback
+  and failed initialization with read-only, `noexec` and unsafe non-sticky
+  `/tmp` mounts in private mount namespaces. Optional startup kept the
+  Perl path available, explicit setup failed, and no image remained on disk.
+  On macOS, `dlopen` of the newly written file accounts for much of the
+  extra startup time. A persistent executable cache would introduce
+  additional trust and cleanup requirements.
+* The TLS image uses [BearSSL and a small sse2neon adaptation](../native/crypto/README.md).
+  The build checked final imports with Apple Clang 21 and GCC 15.3.
+  Assembly inspection on the four targets showed full-tag comparisons
+  and retained scratch-buffer clearing in these builds. The freestanding
+  build disables compiler stack protection to avoid runtime imports.
+  Neither test vectors nor inspection of these particular binaries
+  guarantees timing safety. The Perl bridge, C adapters, assembly and
+  data lifetimes still need independent review.
+* On macOS arm64 one bundle worked on all eleven stable Perl series
+  from 5.24 to 5.44 with and without threads, and on system Perl 5.34.1.
+  Both tinyenv endpoint versions passed the full offline suite, including
+  the HTTP fork and native tests. Public GitHub and Google requests and
+  redirect verification passed separately with native acceleration enabled.
+* Linux arm64 Perl 5.42.3 and amd64 Perl 5.40.1 ran the native suite.
+  The same glibc-built images also worked on Alpine musl Perl 5.40.4
+  on both architectures. The amd64 Alpine run used Apple container
+  emulation. Google Compute Engine provided the native amd64 run.
+  A prebuilt Go server allowed standalone HTTPS checks on guests
+  without Go. The script ran in an empty directory with only Perl core
+  on the module path and no programs on PATH.
+* A fresh checkout built and tested a host-only script. An archive made
+  with `git archive` passed the Perl-only tests without generated files.
+  The archive skipped the Go loopback fixture, which lives in the checkout.
+* Development-only comparisons used Node.js to check sealing, opening
+  and modified tags for every plaintext length from 0 through 16,385
+  in all three suites, including both AES paths. Go provided independent
+  X25519 and AES-GCM examples. C adapter checks included ASan and UBSan
+  on arm64, and tests with individual x86 feature bits disabled under QEMU.
+  The permanent tests include RFC 7748 and 8448 vectors, key updates,
+  invalid inputs, failed verification and authenticated loopback transfers.
+
+### Size and follow-up
+
+Keep `-O3` for record operations. A trial with `-Os` reduced image size
+but increased native AES-128-GCM open time for 640 full records on
+macOS arm64 from about 4 to 14 ms. X25519 uses `-Os` because it runs
+during key exchange and its smaller build added about 16 KiB across
+the four compressed, encoded images.
+
+A separate BearSSL P-256 ECDH prototype retained the Perl checks on
+scalars and points. It passed the RFC 5903 example on macOS arm64
+and both Linux CPUs. It saved about 250 ms on this Mac when a server
+requested a P-256 share, but added 41,554 encoded bytes for four targets
+and required an extra copy routine on Linux arm64. Only a P-256
+HelloRetryRequest benefits. Keep this path in Perl until actual
+connection profiles justify the extra code. ECDSA verification was
+outside this experiment.
+
+Before distributing executable images, review the ABI and platform gates,
+reproduce builds from pinned sources and establish artifact verification
+for the whole script. For further performance work, profile short-lived
+downloads separately from batches of requests on a single connection.
