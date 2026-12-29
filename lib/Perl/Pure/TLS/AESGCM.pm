@@ -309,7 +309,8 @@ my sub counters ($self, $nonce, $n, $count, $seq) {
         }
     }
     # First lane of each record encrypts the all-zero block for H.
-    my $zero = $count == 1 ? "\xfe\xff" : $count == 2 ? "\xfe\xfe" : "\xee\xee";
+    my $zero = $count == 1 ? "\xfe\xff" : $count == 2 ? "\xfe\xfe"
+             : $count == 4 ? "\xee\xee" : "\xaa\xaa";
     my $mask = ($zero . ("\xff" x ($width - 2))) x 16;
     for my $i (0 .. 7) {
         $s->[$i] = ($s->[$i] &. $mask) ^. $keys->[0][$i];
@@ -333,7 +334,7 @@ sub _material ($self, $nonce, $length) {
 # 16 lanes. The transpose returns a separate H, tag mask and stream
 # for every record. Fixed capacities bound all per-key layouts.
 sub _batch_material ($self, $nonce, $seq, $count, $length) {
-    die "Unsupported AES-GCM batch" unless ($count == 2 || $count == 4)
+    die "Unsupported AES-GCM batch" unless ($count == 2 || $count == 4 || ($count == 8 && $length <= 4097))
         && $length >= 1025 && $length <= 16385 && $seq >= 0 && $seq <= 0xffffffff - $count;
     my ($capacity) = grep { $_ >= $length } 1025, 2049, 4097, 8193, 16385;
     my $lanes = 16 / $count;

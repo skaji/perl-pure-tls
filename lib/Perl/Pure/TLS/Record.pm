@@ -84,6 +84,13 @@ sub _open_batch ($self, $wire, $size) {
         && substr($wire, $stride, 5) eq $header;
     my $count = length($wire) >= 4 * $stride && substr($wire, 2 * $stride, 5) eq $header
         && substr($wire, 3 * $stride, 5) eq $header ? 4 : 2;
+    # Only widen short records already in the buffer. Larger batches
+    # of long records cost more memory without improving throughput.
+    if ($count == 4 && $size <= 4096 + 17 && $self->{seq} <= 0xffffffff - 8
+        && length($wire) >= 8 * $stride
+        && !grep { substr($wire, $_ * $stride, 5) ne $header } 4 .. 7) {
+        $count = 8;
+    }
     my $nonce = $self->{iv} ^. pack('x4NN', $self->{high}, $self->{seq});
     my $key = $self->{key};
     my ($gap, $bytes) = $key->_batch_material($nonce, $self->{seq}, $count, $size - 16);

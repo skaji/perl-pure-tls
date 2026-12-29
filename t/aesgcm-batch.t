@@ -47,6 +47,22 @@ for my $case (
     is $digest->hexdigest, $case->[1], 'independent TLS records including headers and tags';
 }
 
+# Cross a sequence carry within the eight-record layout and compare
+# against independently sealed single records on both sides of the cap.
+for my $id (0x1301, 0x1302) {
+    my $suite = cipher_suite($id);
+    for my $length (1024, 1025, 2049, 4096, 4097) {
+        my ($in, $out) = map { $record->new('k' x ($suite->{bits} / 8), $suite) } 1 .. 2;
+        $in->{seq} = $out->{seq} = 0xfffc;
+        my @data = map { chr($_) x $length } 1 .. 8;
+        my $wire = join '', map { $out->seal(23, $_) } @data;
+        my ($used, $body) = $in->_open_batch($wire, $length + 17);
+        my $count = $length <= 4096 ? 8 : 4;
+        ok $used == $count * ($length + 22) && $body eq join('', @data[0 .. $count - 1])
+            && $in->{seq} == 0xfffc + $count, "$suite->{name} $count records of $length bytes";
+    }
+}
+
 my sub connected () {
     return bless {
         state => 'connected', idle => 0, wire => '', fragment => '',
@@ -56,7 +72,7 @@ my sub connected () {
 
 my $size = 1024;
 my $sender = $record->new('r' x 32);
-my $wire = join '', map { $sender->seal(23, $_ x $size) } 'a' .. 'd';
+my $wire = join '', map { $sender->seal(23, $_ x $size) } 'a' .. 'h';
 my $stride = $size + 22;
 {
     my $characters = $wire;
@@ -64,7 +80,7 @@ my $stride = $size + 22;
     eval { connected()->feed($characters) };
     like $@, qr/requires byte strings/, 'batched input must also be octets';
 }
-for my $i (0 .. 3) {
+for my $i (0 .. 7) {
     my $bad = $wire;
     vec($bad, ($i + 1) * $stride - 1, 8) ^= 1;
     my $client = connected();
@@ -77,9 +93,9 @@ for my $i (0 .. 3) {
 
 my $client = connected();
 $client->feed(substr($wire, 0, -1));
-is $client->pending, 3 * $size, 'only consume complete records';
+is $client->pending, 7 * $size, 'only consume complete records';
 $client->feed(substr($wire, -1));
-ok $client->read(8192) eq join('', map { $_ x $size } 'a' .. 'd'), 'preserve wire order across reads';
+ok $client->read(8192) eq join('', map { $_ x $size } 'a' .. 'h'), 'preserve wire order across reads';
 
 # A padded KeyUpdate has exactly the same outer length as its neighbors.
 # Opening later records with the old key would incorrectly fail here.
@@ -90,11 +106,11 @@ my $nonce = $sender->{iv} ^. pack('x8N', 1);
 my $update = $header . $sender->{key}->seal($nonce, $header,
     "\x18\0\0\1\0\x16" . ("\0" x ($size - 5)));
 $sender = $sender->update;
-my $after = $sender->seal(23, 'b' x $size) . $sender->seal(23, 'c' x $size);
+my $after = join '', map { $sender->seal(23, $_ x $size) } 'b' .. 'g';
 $client = connected();
 $client->feed($before . $update . $after);
-ok $client->read(8192) eq join('', map { $_ x $size } 'a' .. 'c'), 'replay at a padded KeyUpdate';
-is $client->{reader}{seq}, 2, 'new epoch starts at zero';
+ok $client->read(8192) eq join('', map { $_ x $size } 'a' .. 'g'), 'replay at a padded KeyUpdate';
+is $client->{reader}{seq}, 6, 'new epoch starts at zero';
 
 my $reader = $record->new('r' x 32);
 $reader->{seq} = 0xfffffffe;
