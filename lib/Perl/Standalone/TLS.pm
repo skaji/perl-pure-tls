@@ -2,11 +2,11 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS v0.0.1;
+package Perl::Standalone::TLS v0.0.1;
 
 use Errno qw(EAGAIN EINTR EWOULDBLOCK);
 use Time::HiRes ();
-use Perl::Pure::TLS::Client;
+use Perl::Standalone::TLS::Client;
 
 our $TRIAL = 1;
 
@@ -142,7 +142,7 @@ sub connect ($class, %options) {
     $self->timeout(delete($options{timeout}) // 60);
     die "Unknown TLS option: " . join(', ', sort keys %options) if keys %options;
     operation($self, sub {
-        $self->{client} = Perl::Pure::TLS::Client->new($hostname, $ca);
+        $self->{client} = Perl::Standalone::TLS::Client->new($hostname, $ca);
         flush($self);
         until ($self->{client}->connected) {
             receive($self);
@@ -185,18 +185,18 @@ sub shutdown ($self) {
 
 =head1 NAME
 
-Perl::Pure::TLS - Experimental TLS 1.3 client for Linux, macOS and Windows
+Perl::Standalone::TLS - Experimental TLS 1.3 client for Linux, macOS and Windows
 
 =head1 SYNOPSIS
 
     use IO::Socket::INET;
-    use Perl::Pure::TLS;
+    use Perl::Standalone::TLS;
 
     my $host = 'github.com';
     my $tcp = IO::Socket::INET->new(
         PeerHost => $host, PeerPort => 443, Proto => 'tcp', Timeout => 30,
     ) or die $!;
-    my $tls = Perl::Pure::TLS->connect(
+    my $tls = Perl::Standalone::TLS->connect(
         fh => $tcp, hostname => $host, timeout => 30,
     );
     $tls->write("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n");
@@ -207,8 +207,8 @@ Perl::Pure::TLS - Experimental TLS 1.3 client for Linux, macOS and Windows
 
 =head1 DESCRIPTION
 
-This experimental client requires Perl 5.24 or later, L<Perl::Pure::Native>
-v0.0.1 or later and a trusted PEM root bundle. Linux and macOS use
+This experimental client requires Perl 5.24 or later, L<Perl::Standalone::Native>
+v0.1.0 or later and a trusted PEM root bundle. Linux and macOS use
 F</dev/urandom> for entropy. On Windows, use Strawberry Perl with
 L<Win32::API> for C<BCryptGenRandom> and L<Mozilla::CA> for the default
 bundle.
@@ -225,7 +225,7 @@ may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
 The client uses bundled native code for AES-GCM, ChaCha20-Poly1305 and
 X25519. Supported targets are compatible 64-bit Perls on Linux and macOS
 (amd64 and arm64) and 64-bit Strawberry Perl on Windows (amd64).
-See L<Perl::Pure::Native/PLATFORMS> for Perl ABI requirements.
+See L<Perl::Standalone::Native/PLATFORMS> for Perl ABI requirements.
 
 The first connection loads the native libraries and runs self-tests
 before sending ClientHello. An unsupported platform, a loading error or
@@ -241,7 +241,7 @@ in temporary directories until interpreter shutdown.
 
 =head2 connect
 
-    my $tls = Perl::Pure::TLS->connect(
+    my $tls = Perl::Standalone::TLS->connect(
         fh => $socket, hostname => $host,
         ca_file => $path, timeout => 60,
     );
@@ -256,7 +256,7 @@ copy a live TLS connection across processes or threads.
 C<ca_file> is optional. The client checks an explicit path first, then
 C<SSL_CERT_FILE>, then L<Mozilla::CA> on Windows or common system bundle
 locations on Unix. It does not use the Windows certificate store. An unreadable
-configured file is an error. C<Perl::Pure::TLS-E<gt>ca_file($path)> returns
+configured file is an error. C<Perl::Standalone::TLS-E<gt>ca_file($path)> returns
 the selected path. Verification cannot be disabled. Keep the CA bundle and
 this module current. The module rejects eight compromised eMudhra intermediate
 public keys even with older bundles. It does not fetch revocation updates

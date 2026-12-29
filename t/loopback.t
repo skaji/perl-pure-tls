@@ -4,7 +4,7 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use IO::Socket::INET;
-use Perl::Pure::TLS;
+use Perl::Standalone::TLS;
 use lib 't/lib';
 use Loopback;
 
@@ -20,7 +20,7 @@ my sub socket_for ($case) {
 }
 
 my sub handshake ($socket) {
-    return Perl::Pure::TLS->connect(
+    return Perl::Standalone::TLS->connect(
         fh => $socket,
         hostname => 'localhost',
         ca_file => $server->ca_file,
@@ -112,7 +112,7 @@ for my $case (
 ) {
     my ($name, $id, $expected) = $case->@*;
     no warnings 'redefine';
-    local *Perl::Pure::TLS::Wire::offered_suites = sub () { return $id };
+    local *Perl::Standalone::TLS::Wire::offered_suites = sub () { return $id };
     my $socket = socket_for($name);
     my $client = handshake($socket);
     is $client->cipher_suite, $expected, "$name negotiated $expected";

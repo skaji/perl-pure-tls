@@ -5,8 +5,8 @@ use experimental qw(lexical_subs signatures);
 use Config;
 use Getopt::Long qw(GetOptions);
 use Time::HiRes qw(time);
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
-use Perl::Pure::TLS::Native ();
+use Perl::Standalone::TLS::CipherSuite qw(cipher_suite);
+use Perl::Standalone::TLS::Native ();
 
 my ($mirror, $fixture, $no_reference);
 GetOptions('file' => \$mirror, 'fixture=s' => \$fixture, 'no-reference' => \$no_reference)
@@ -14,8 +14,8 @@ GetOptions('file' => \$mirror, 'fixture=s' => \$fixture, 'no-reference' => \$no_
 my $mode = shift // 'records';
 my $runs = shift // 5;
 my $size = shift;
-my $experiment = $mode eq 'ktls' ? 'Perl::Pure::TLS::KTLS'
-               : $mode eq 'workers' ? 'Perl::Pure::TLS::Parallel' : undef;
+my $experiment = $mode eq 'ktls' ? 'Perl::Standalone::TLS::KTLS'
+               : $mode eq 'workers' ? 'Perl::Standalone::TLS::Parallel' : undef;
 my $workers = $mode eq 'workers' ? shift // 8 : undef;
 my $download = $mode eq 'download' || defined $experiment;
 die "Usage: $0 records [runs] [bytes]\n"
@@ -39,7 +39,7 @@ $| = 1;
 say "Perl $^V ($Config{archname}, IV $Config{ivsize} bytes)";
 say "Median of $runs samples";
 my $start = time;
-Perl::Pure::TLS::Native->instance;
+Perl::Standalone::TLS::Native->instance;
 printf "Native TLS initialization and self-tests took %.2f ms\n", (time - $start) * 1000;
 
 # Each row reports a median per operation, discarding a full warm-up
@@ -65,7 +65,7 @@ my sub measure ($name, $bytes, $count, $work, $check) {
 my sub https () {
     require HTTP::Tiny;
     die "Put the HTTP::Tiny fork first in PERL5LIB\n" unless HTTP::Tiny->can('SSL_backend');
-    require Perl::Pure::TLS::Wire;
+    require Perl::Standalone::TLS::Wire;
     require './t/lib/Loopback.pm';
     my $server = Loopback->start($fixture);
     my $url = $server->url;
@@ -93,16 +93,16 @@ my sub https () {
     }
     my %times;
     for my $case (
-        (map { ['Perl::Pure::TLS', $_] } $download ? (0x1301) : @suites),
+        (map { ['Perl::Standalone::TLS', $_] } $download ? (0x1301) : @suites),
         $no_reference ? () : (['IO::Socket::SSL', 0x1301]),
     ) {
         my ($backend, $id) = $case->@*;
         my $suite = cipher_suite($id)->{name};
-        my $name = $experiment && $backend eq 'Perl::Pure::TLS' ? $experiment : $backend;
+        my $name = $experiment && $backend eq 'Perl::Standalone::TLS' ? $experiment : $backend;
         say "$name $suite";
         # As in t/loopback.t, restrict only this process's ClientHello.
         no warnings qw(once redefine);
-        local *Perl::Pure::TLS::Wire::offered_suites = sub () { return $id };
+        local *Perl::Standalone::TLS::Wire::offered_suites = sub () { return $id };
         my $options = {SSL_ca_file => $server->ca_file};
         $options->{SSL_ciphersuites} = $suite if $backend eq 'IO::Socket::SSL';
         my $client = sub {
@@ -150,7 +150,7 @@ my sub https () {
             my $last = $http->get($url, $peer);
             die "Connection changed" unless $last->{success} && $last->{content} eq $first->{content};
             if ($download) {
-                if ($backend eq 'Perl::Pure::TLS') {
+                if ($backend eq 'Perl::Standalone::TLS') {
                     $times{$path} = [$new, $reuse];
                 } else {
                     printf "Time ratio to IO::Socket::SSL ($label)  new %.2fx  reuse %.2fx\n",
@@ -165,18 +165,18 @@ if ($experiment) {
     # Keep the checkout-only backend local to this benchmark. HTTP::Tiny
     # continues to handle trust, deadlines and connection reuse as usual.
     if ($mode eq 'ktls') {
-        require Perl::Pure::TLS::KTLS;
+        require Perl::Standalone::TLS::KTLS;
     } else {
-        require Perl::Pure::TLS::Parallel;
+        require Perl::Standalone::TLS::Parallel;
         my $start = time;
-        Perl::Pure::TLS::Parallel->start($workers);
+        Perl::Standalone::TLS::Parallel->start($workers);
         printf "Started %d workers in %.4f ms before the HTTP measurements\n",
             $workers, (time - $start) * 1000;
     }
-    my $connect = \&Perl::Pure::TLS::connect;
+    my $connect = \&Perl::Standalone::TLS::connect;
     no warnings 'redefine';
-    local *Perl::Pure::TLS::connect = sub ($class, %args) {
-        local *Perl::Pure::TLS::connect = $connect;
+    local *Perl::Standalone::TLS::connect = sub ($class, %args) {
+        local *Perl::Standalone::TLS::connect = $connect;
         return $experiment->connect(%args);
     };
     https();

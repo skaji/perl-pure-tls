@@ -4,15 +4,15 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use Digest::SHA ();
-use Perl::Pure::TLS::Client;
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
-use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions
+use Perl::Standalone::TLS::Client;
+use Perl::Standalone::TLS::CipherSuite qw(cipher_suite);
+use Perl::Standalone::TLS::Wire qw(message client_hello server_hello check_extensions
                             certificate_request certificates signature);
 use lib 't/lib';
 use Trace;
 
 my %v = Trace::load();
-my $class = 'Perl::Pure::TLS::Record';
+my $class = 'Perl::Standalone::TLS::Record';
 
 my sub raw ($type, $payload) {
     return pack('C n n/a*', $type, 0x0303, $payload);
@@ -30,7 +30,7 @@ my sub state ($name, %options) {
         plaintext => '', outgoing => '', sent_sni => 1,
         group => 29,
         %options,
-    }, 'Perl::Pure::TLS::Client';
+    }, 'Perl::Standalone::TLS::Client';
 }
 
 my $hello = client_hello('r' x 32, 'p' x 32, 'example.org');

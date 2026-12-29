@@ -5,8 +5,8 @@ prebuilt images for Linux and macOS on amd64 and arm64, and for 64-bit
 Strawberry Perl on Windows amd64. It uses the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
 TLS client as the [regular example](../eg/get.pl). The standalone script
-includes [Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native).
-The library requires Perl::Pure::Native v0.0.1 or later on the module
+includes [Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native).
+The library requires Perl::Standalone::Native v0.1.0 or later on the module
 search path. The script supplies its own copy.
 
 **Experimental.** An incompatible native image can crash Perl. Neither
@@ -46,9 +46,9 @@ Failure exits with a nonzero status.
 
 ## Pack the checked-in images
 
-The [image module](../lib/Perl/Pure/TLS/Native/Images.pm) contains all five
+The [image module](../lib/Perl/Standalone/TLS/Native/Images.pm) contains all five
 targets. The default packer uses this module even when a previous build
-is present. The packer reads Perl::Pure::Native from the CPAN installation.
+is present. The packer reads Perl::Standalone::Native from the CPAN installation.
 Set `http` to the HTTP::Tiny fork's `lib` directory.
 
 ```sh
@@ -85,8 +85,8 @@ and does not authenticate the build environment.
 ## Rebuild from source
 
 Use a trusted checkout on a build machine with Perl, a C compiler, the
-platform linker and inspection tools. Install Perl::Pure::Native from CPAN
-and put its `perl-pure-native` command on `PATH`. Go 1.18 or later runs
+platform linker and inspection tools. Install Perl::Standalone::Native from CPAN
+and put its `perl-standalone-native` command on `PATH`. Go 1.18 or later runs
 the offline HTTPS fixture. Use `--use-build` and put `native-build/lib`
 first on the module path to test a new image without overwriting the
 checked-in set.
@@ -97,7 +97,7 @@ cpm install -L native-build/deps --top-level-phase runtime
 export PATH="$PWD/native-build/deps/bin:$PATH"
 export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 perl develop/build-native.pl
-target=$(perl -MPerl::Pure::Native -e 'print Perl::Pure::Native::target()')
+target=$(perl -MPerl::Standalone::Native -e 'print Perl::Standalone::Native::target()')
 perl develop/embed-native.pl "$target"
 perl develop/fatpack-native.pl --use-build "$http" >native-build/native-get.pl
 perl native-build/native-get.pl --check
@@ -132,7 +132,7 @@ once for the complete set. The equivalent packaging command, before
 adding the required license notices, is shown below.
 
 ```sh
-perl-pure-native --module Perl::Pure::TLS::Native::Images \
+perl-standalone-native --module Perl::Standalone::TLS::Native::Images \
     --output-dir native-build/cli-example \
     --image darwin-arm64=native-build/tls-darwin-arm64 \
     --image darwin-amd64=native-build/tls-darwin-amd64 \
@@ -145,12 +145,12 @@ The CLI checks each binary's format and CPU, compresses and encodes it
 and records its SHA-256 digest. Each invocation replaces the target set.
 Use `develop/embed-native.pl` for distribution so both the BearSSL and
 sse2neon notices travel with the generated images. The [packer](fatpack-native.pl)
-combines the TLS modules, the selected `Images.pm`, the Perl::Pure::Native
+combines the TLS modules, the selected `Images.pm`, the Perl::Standalone::Native
 runtime, the fork's `HTTP/Tiny.pm` and the entry script.
 It adds an `@INC` hook that opens each bundled module from memory.
 To update the tracked module, copy the verified five-target
-`native-build/lib/Perl/Pure/TLS/Native/Images.pm` to
-`lib/Perl/Pure/TLS/Native/Images.pm` and run `prove -l xt/embedded-images.t`.
+`native-build/lib/Perl/Standalone/TLS/Native/Images.pm` to
+`lib/Perl/Standalone/TLS/Native/Images.pm` and run `prove -l xt/embedded-images.t`.
 The distribution archive excludes the native sources and development tools.
 
 To package another program, pass its path as the second argument to
@@ -159,7 +159,7 @@ non-core dependencies.
 
 ## Initialization
 
-Loading Perl::Pure::TLS requires Perl::Pure::Native. Importing the module
+Loading Perl::Standalone::TLS requires Perl::Standalone::Native. Importing the module
 or finding a CA bundle leaves the embedded libraries unloaded. The first
 connection initializes the libraries and runs the self-tests before
 sending ClientHello. Only a successful initialization is cached.
@@ -167,8 +167,8 @@ sending ClientHello. Only a successful initialization is cached.
 To check the runtime earlier, run this before opening any connections.
 
 ```perl
-use Perl::Pure::TLS::Native;
-Perl::Pure::TLS::Native->instance;
+use Perl::Standalone::TLS::Native;
+Perl::Standalone::TLS::Native->instance;
 ```
 
 This call dies on an unsupported platform, a loading error or a failed
@@ -178,13 +178,13 @@ same library. Record authentication failures end the connection.
 
 ## Shared byte bridge
 
-[Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native) owns the
+[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) owns the
 Perl ABI checks, image verification, loading and XSUB. The TLS libraries
-contain no Perl symbols. The [Perl adapter](../lib/Perl/Pure/TLS/Native.pm)
+contain no Perl symbols. The [Perl adapter](../lib/Perl/Standalone/TLS/Native.pm)
 loads one library and binds a single [C function](../native/tls.c).
 
 ```perl
-my $lib = Perl::Pure::Native->load(Perl::Pure::TLS::Native::Images::images());
+my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images());
 my $invoke = $lib->function('pptls_transform');
 ```
 
@@ -203,8 +203,8 @@ An incompatible ABI may crash the interpreter during initialization.
 
 ## TLS integration
 
-[CipherSuite.pm](../lib/Perl/Pure/TLS/CipherSuite.pm) selects the native
-record operations for each suite. [Native.pm](../lib/Perl/Pure/TLS/Native.pm)
+[CipherSuite.pm](../lib/Perl/Standalone/TLS/CipherSuite.pm) selects the native
+record operations for each suite. [Native.pm](../lib/Perl/Standalone/TLS/Native.pm)
 uses the same library for X25519 public keys and shared secrets.
 The handshake, transcript, key schedule, sequence numbers, record framing,
 certificate verification and P-256 key exchange stay in Perl.
@@ -235,12 +235,15 @@ took **131.08 ms**. The transfer benchmark reports initialization
 separately so a long-running process can be compared across requests.
 
 For the earlier Unix and Windows comparisons, see the
-[measurements before removing the Perl implementations](https://github.com/skaji/perl-pure-tls/blob/bff53c1/develop/native.md#measurements).
+[measurements before removing the Perl implementations](https://github.com/skaji/perl-standalone-tls/blob/bff53c1/develop/native.md#measurements).
 
 ### Current image sizes
 
-The five libraries are unchanged. The image module is 147,573 bytes.
-Removing the Perl implementations reduced the standalone example from
+The five libraries are unchanged. The image module is 147,585 bytes.
+With Perl::Standalone::Native v0.1.0 and HTTP::Tiny at `47e7386`, the
+standalone example is 347,891 bytes.
+
+Before the rename, removing the Perl implementations reduced the standalone example from
 395,346 to 336,582 bytes, or from 188,617 to 172,137 bytes when packed
 with `perl-gzip-script`. Sizes vary with the compiler, linker and revision.
 
@@ -263,7 +266,7 @@ go build -o native-build/fixture develop/server.go
 perl develop/fatpack-native.pl "$http" develop/bench-aesgcm.pl >native-build/bench.pl
 perl native-build/bench.pl records 9
 perl native-build/bench.pl download 9 --file --fixture native-build/fixture
-PURE_TLS_FIXTURE=native-build/fixture perl develop/bench-native-startup.pl 9
+STANDALONE_TLS_FIXTURE=native-build/fixture perl develop/bench-native-startup.pl 9
 ```
 
 ## Earlier prototypes

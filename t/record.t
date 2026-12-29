@@ -3,20 +3,20 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 
 use Test::More;
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
-use Perl::Pure::TLS::Record;
-use Perl::Pure::TLS::Native ();
+use Perl::Standalone::TLS::CipherSuite qw(cipher_suite);
+use Perl::Standalone::TLS::Record;
+use Perl::Standalone::TLS::Native ();
 use lib 't/lib';
 use Trace;
 
 my %v = Trace::load();
-is(Perl::Pure::TLS::Native->instance->x25519(@v{qw(private peer)}), $v{shared}, 'RFC 8448 shared secret');
+is(Perl::Standalone::TLS::Native->instance->x25519(@v{qw(private peer)}), $v{shared}, 'RFC 8448 shared secret');
 
 my sub decode ($reader, $wire) {
     return [$reader->open(substr($wire, 0, 5), substr($wire, 5))];
 }
 
-my $class = 'Perl::Pure::TLS::Record';
+my $class = 'Perl::Standalone::TLS::Record';
 my $read = $class->new($v{s_hs});
 is_deeply decode($read, $v{encrypted_flight}), [22, $v{flight}], 'server flight';
 my $write = $class->new($v{c_hs});

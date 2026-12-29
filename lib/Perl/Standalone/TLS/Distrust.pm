@@ -2,7 +2,7 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::Distrust;
+package Perl::Standalone::TLS::Distrust;
 
 use Digest::SHA qw(sha256_hex);
 

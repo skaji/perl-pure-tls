@@ -21,14 +21,14 @@ for my $target (@ARGV) {
 
 # Package the libraries together. Add the required notices before making
 # the module available to tests, the fatpacker or a distribution update.
-my $dir = 'native-build/lib/Perl/Pure/TLS/Native';
+my $dir = 'native-build/lib/Perl/Standalone/TLS/Native';
 make_path($dir);
 my $tmp = File::Temp->newdir(DIR => 'native-build');
-system($^X, '-S', 'perl-pure-native', '--module', 'Perl::Pure::TLS::Native::Images',
+system($^X, '-S', 'perl-standalone-native', '--module', 'Perl::Standalone::TLS::Native::Images',
     '--output-dir', "$tmp", @images) == 0
-    or die "Failed to package TLS images with perl-pure-native\n";
+    or die "Failed to package TLS images with perl-standalone-native\n";
 
-my $path = "$tmp/Perl/Pure/TLS/Native/Images.pm";
+my $path = "$tmp/Perl/Standalone/TLS/Native/Images.pm";
 open my $out, '>>:raw', $path or die "Open $path: $!";
 for my $file (qw(native/crypto/bearssl/LICENSE native/crypto/sse2neon/LICENSE)) {
     open my $in, '<:raw', $file or die "Read $file: $!";

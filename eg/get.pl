@@ -8,7 +8,7 @@ die "Load the skaji/HTTP-Tiny fork with -I before running this example\n"
     unless HTTP::Tiny->can('SSL_backend');
 
 my $http = HTTP::Tiny->new(
-    SSL_backend => 'Perl::Pure::TLS',
+    SSL_backend => 'Perl::Standalone::TLS',
     verify_SSL  => 1,
 );
 

@@ -4,7 +4,7 @@ use experimental qw(lexical_subs signatures);
 
 use Digest::SHA qw(sha256);
 use IPC::Open2 qw(open2);
-use Perl::Pure::TLS::Native ();
+use Perl::Standalone::TLS::Native ();
 
 # Optional differential check. The vectors mode reproduces the fixtures
 # in t/aead.t so the ordinary test suite can run without Node.js.
@@ -14,7 +14,7 @@ my $count = $mode eq 'all' ? 16386 : $mode eq 'vectors' ? scalar(@sizes) : shift
 die "Usage: $0 all | vectors | random [count]\n"
     unless $mode =~ /\A(?:all|vectors|random)\z/ && $count =~ /\A[1-9][0-9]*\z/ && !@ARGV;
 
-my $native = Perl::Pure::TLS::Native->instance;
+my $native = Perl::Standalone::TLS::Native->instance;
 my @dispatch = ("\0");
 push @dispatch, $native->{dispatch} if ord($native->{dispatch});
 

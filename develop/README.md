@@ -1,4 +1,4 @@
-# Perl::Pure::TLS development notes
+# Perl::Standalone::TLS development notes
 
 The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) can make verified
 HTTP/1.1 requests with the experimental Perl TLS 1.3 client. Start with the
@@ -10,7 +10,7 @@ tests below.
   design questions and features we chose to defer.
 * The [development log](history.md) records past decisions, measurements
   and test environments. Each entry describes the code at that milestone.
-* The [native code guide](native.md) covers the required Perl::Pure::Native
+* The [native code guide](native.md) covers the required Perl::Standalone::Native
   runtime, rebuilding the libraries and packaging a standalone script.
 * The [agent workflow](agents.md) covers parallel implementation,
   independent tests and integration.
@@ -21,7 +21,7 @@ Use a Git checkout for development. The distribution archive excludes
 ## Runtime dependencies
 
 The TLS client needs Perl 5.24 or later and
-[Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native) v0.0.1
+[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) v0.1.0
 or later on a [supported platform](../README.md#requirements). The
 [standalone script](native.md#pack-the-checked-in-images) bundles this
 runtime along with the TLS images and HTTP::Tiny fork. From the TLS
@@ -33,10 +33,6 @@ cpm install -L native-build/deps --top-level-phase runtime
 export PATH="$PWD/native-build/deps/bin:$PATH"
 export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 ```
-
-If you previously installed a development copy of v0.0.1 in this directory,
-run `cpm install -L native-build/deps --reinstall Perl::Pure::Native` once.
-The development copy and the first CPAN release share a version number.
 
 Use Perl core modules for the rest of the Unix client. On Windows use
 the modules bundled with Strawberry Perl. Load `Win32::API` only for
@@ -75,7 +71,7 @@ perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl download 9 --file
 ```
 
 * `records` times seal and open for all three suites, including copies
-  across the Perl::Pure::Native bridge. The byte count includes the
+  across the Perl::Standalone::Native bridge. The byte count includes the
   inner type and can reach 16,385. Omit it to measure four sizes and a
   mixture under one key. The fixed inputs are for measurement only.
 * `https` tests each suite on new and reused connections. Append `short`,
@@ -134,7 +130,7 @@ AES suites. The HTTP benchmark offers only AES-128-GCM and uses the
 usual certificate verification. Compare `TlsRxSw` in `/proc/net/tls_stat`
 before and after the run on an otherwise idle machine.
 
-The experiment calls `Perl::Pure::TLS::KTLS->connect` instead of the
+The experiment calls `Perl::Standalone::TLS::KTLS->connect` instead of the
 default class. The Perl client finishes the handshake and any partial
 record before handing the receive key, IV and next sequence number to
 the kernel. The kernel authenticates records, removes padding and can
@@ -186,7 +182,7 @@ ordinary client never loads this module or forks.
 
 ## Reproduce the integration tests
 
-Run from the perl-pure-tls checkout after installing the
+Run from the perl-standalone-tls checkout after installing the
 [runtime dependencies](#runtime-dependencies). Set
 `http` to the fork's actual location if it differs. On the development Mac
 it is `../../Perl-Toolchain-Gang/HTTP-Tiny`.
@@ -210,8 +206,8 @@ with `go run t/x509/generate.go` only when
 changing the fixtures. The keys are freshly generated each time.
 
 Check the TAP output for skips. A stock HTTP::Tiny skips the adapter tests.
-The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0)
-declares Perl::Pure::TLS as a prerequisite. The backend still needs to be
+The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/47e738623405bdddb138c99bb0db8455d317bd23)
+declares Perl::Standalone::TLS as a prerequisite. The backend still needs to be
 selected explicitly at runtime. CI installs the runtime dependencies from
 CPAN using `META.json` and tests both checkouts together. When updating the
 fork revision, change `HTTP_TINY_REF` in
@@ -226,18 +222,18 @@ A separate request follows Google's redirect and checks that the client
 authenticated the hostname of every hop.
 
 ```sh
-PURE_TLS_LIVE=1 prove -I"$http/lib" -lv xt/live.t
+STANDALONE_TLS_LIVE=1 prove -I"$http/lib" -lv xt/live.t
 ```
 
 The PowerShell equivalent restores the previous environment setting.
 
 ```powershell
-$previous = $env:PURE_TLS_LIVE
+$previous = $env:STANDALONE_TLS_LIVE
 try {
-    $env:PURE_TLS_LIVE = '1'
+    $env:STANDALONE_TLS_LIVE = '1'
     prove -Inative-build/deps/lib/perl5 -I../HTTP-Tiny/lib -lv xt/live.t
 } finally {
-    $env:PURE_TLS_LIVE = $previous
+    $env:STANDALONE_TLS_LIVE = $previous
 }
 ```
 
@@ -313,7 +309,7 @@ These permissions apply to this project and its HTTP::Tiny integration.
 * Create a branch per feature, commit focused changes in English and include
   the trailer `Co-authored-by: Codex <267193182+codex@users.noreply.github.com>`.
   After tests pass, merge into the default branch and push. Branches, pushes,
-  pull requests and merges are authorized for `skaji/perl-pure-tls` and the
+  pull requests and merges are authorized for `skaji/perl-standalone-tls` and the
   `skaji/HTTP-Tiny` fork.
 * Verify the push URL before publishing. The local HTTP-Tiny checkout lives
   under `Perl-Toolchain-Gang/`, but its fork remote is named `skaji` and the

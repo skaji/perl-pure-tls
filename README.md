@@ -1,6 +1,6 @@
-# Perl::Pure::TLS
+# Perl::Standalone::TLS
 
-Perl::Pure::TLS is an experimental TLS 1.3 client for Perl. You can make
+Perl::Standalone::TLS is an experimental TLS 1.3 client for Perl. You can make
 verified HTTP/1.1 requests with a fork of HTTP::Tiny or wrap a connected
 TCP socket yourself. The client ships precompiled code for AES-GCM,
 ChaCha20-Poly1305 and X25519. It runs without a compiler, OpenSSL,
@@ -13,7 +13,7 @@ execution and does not check certificate revocation via CRLs or OCSP.
 ## Requirements
 
 You need a compatible 64-bit Perl 5.24 or later,
-[Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native) v0.0.1
+[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) v0.1.0
 or later and a current PEM bundle of trusted root certificates.
 
 - On **Linux and macOS** (amd64 or arm64), the client reads random bytes
@@ -35,12 +35,12 @@ The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) adds the
 `SSL_backend` option. Start in an empty directory with Git and
 [cpm](https://metacpan.org/pod/cpm) on your PATH. These commands work
 in a Unix shell or PowerShell. cpm reads `META.json` and installs
-Perl::Pure::Native from CPAN into `native-build/deps`.
+Perl::Standalone::Native from CPAN into `native-build/deps`.
 
 ```sh
-git clone https://github.com/skaji/perl-pure-tls.git
+git clone https://github.com/skaji/perl-standalone-tls.git
 git clone https://github.com/skaji/HTTP-Tiny.git
-cd perl-pure-tls
+cd perl-standalone-tls
 cpm install -L native-build/deps --top-level-phase runtime
 perl -Ilib -I../HTTP-Tiny/lib -Inative-build/deps/lib/perl5 eg/get.pl
 ```
@@ -56,7 +56,7 @@ www.google.com 200 OK
 ## Use it in a program
 
 Keep the same `-I` options if you installed the dependencies locally.
-The fork defaults to IO::Socket::SSL, so select Perl::Pure::TLS explicitly.
+The fork defaults to IO::Socket::SSL, so select Perl::Standalone::TLS explicitly.
 Check for `SSL_backend` first because the HTTP::Tiny bundled with Perl may
 silently ignore an unknown option.
 
@@ -66,7 +66,7 @@ use HTTP::Tiny;
 die "Need the skaji/HTTP-Tiny fork\n" unless HTTP::Tiny->can('SSL_backend');
 
 my $http = HTTP::Tiny->new(
-    SSL_backend => 'Perl::Pure::TLS',
+    SSL_backend => 'Perl::Standalone::TLS',
     verify_SSL  => 1,
 );
 my $res = $http->get('https://github.com/');
@@ -84,9 +84,9 @@ then the `SSL_CERT_FILE` environment variable, then the platform default.
 An unreadable configured file is an error.
 
 To use TLS without HTTP::Tiny, pass a connected TCP socket and the original
-hostname to `Perl::Pure::TLS->connect`. The caller owns the socket and must
-close it. See the [socket example and API](lib/Perl/Pure/TLS.pm#L190) or
-run `perldoc -F lib/Perl/Pure/TLS.pm` from the perl-pure-tls checkout.
+hostname to `Perl::Standalone::TLS->connect`. The caller owns the socket and must
+close it. See the [socket example and API](lib/Perl/Standalone/TLS.pm#L190) or
+run `perldoc -F lib/Perl/Standalone/TLS.pm` from the perl-standalone-tls checkout.
 
 ## Supported profile
 
@@ -125,7 +125,7 @@ On an Apple M2, downloading 10 MiB over a reused connection took
 including the TLS handshake and certificate verification, it took
 **2.1–2.8 times as long**.
 
-| Server writes | Connection | IO::Socket::SSL | Perl::Pure::TLS |
+| Server writes | Connection | IO::Socket::SSL | Perl::Standalone::TLS |
 | --- | --- | ---: | ---: |
 | 4 KiB | New | 25.97 ms | 54.51 ms (2.1×) |
 | 4 KiB | Reused | 23.27 ms | 30.59 ms (1.3×) |
@@ -141,7 +141,7 @@ dominate a single small request.
 ## Tests
 
 After the quick start, run `prove -Inative-build/deps/lib/perl5 -lr t` from
-the perl-pure-tls checkout. If Perl::Pure::Native is already on Perl's
+the perl-standalone-tls checkout. If Perl::Standalone::Native is already on Perl's
 search path, `prove -lr t` is enough. These tests
 stay offline and work without the HTTP::Tiny fork. With Go 1.18 or later
 on your PATH, they also start a temporary HTTPS server on the loopback

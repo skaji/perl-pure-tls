@@ -2,10 +2,10 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::Wire;
+package Perl::Standalone::TLS::Wire;
 
 use Exporter 'import';
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite offered_suites);
+use Perl::Standalone::TLS::CipherSuite qw(cipher_suite offered_suites);
 our @EXPORT_OK = qw(message client_hello server_hello
                     check_extensions certificate_request certificates signature);
 

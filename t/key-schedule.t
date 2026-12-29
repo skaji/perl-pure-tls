@@ -4,7 +4,7 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use Digest::SHA qw(sha256 hmac_sha256_hex);
-use Perl::Pure::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
+use Perl::Standalone::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
 use lib 't/lib';
 use Trace;
 
@@ -22,7 +22,7 @@ for my $n (0, 53, 54, 61, 62, 63) {
 
 my %v = Trace::load();
 my $zero = "\0" x 32;
-is Perl::Pure::TLS::HKDF::extract($zero, $zero), $v{early}, 'early secret';
+is Perl::Standalone::TLS::HKDF::extract($zero, $zero), $v{early}, 'early secret';
 my $hs = handshake_secret($v{shared});
 is $hs, $v{handshake}, 'handshake secret';
 my $hash = sha256($v{ch}, $v{sh});

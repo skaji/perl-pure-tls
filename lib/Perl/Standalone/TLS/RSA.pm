@@ -2,18 +2,18 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::RSA;
+package Perl::Standalone::TLS::RSA;
 
 use experimental qw(bitwise);
 use Digest::SHA qw(sha256 sha384 sha512);
 use Math::BigInt;
-use Perl::Pure::TLS::DER;
+use Perl::Standalone::TLS::DER;
 
 # Parse the RSAPublicKey inside the subjectPublicKey BIT STRING. Store n
 # as unsigned big-endian octets so signatures can be range-checked before
 # any bignum arithmetic.
 sub public_key ($bytes) {
-    my $encoded = Perl::Pure::TLS::DER->new($bytes);
+    my $encoded = Perl::Standalone::TLS::DER->new($bytes);
     my $rsa = $encoded->sequence;
     $encoded->end;
     my $n = $rsa->unsigned;

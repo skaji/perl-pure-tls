@@ -3,9 +3,9 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 
 use Test::More;
-use Perl::Pure::TLS::Native ();
+use Perl::Standalone::TLS::Native ();
 
-my $native = Perl::Pure::TLS::Native->instance;
+my $native = Perl::Standalone::TLS::Native->instance;
 
 my sub bytes ($hex) { return pack 'H*', $hex }
 my sub public_key ($private) { return $native->x25519_public($private) }

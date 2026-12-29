@@ -2,7 +2,7 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::Parallel;
+package Perl::Standalone::TLS::Parallel;
 
 # Experimental Unix loopback benchmark only. Pre-fork before creating
 # the fixture, sockets or TLS keys. Never use this in an application.
@@ -12,8 +12,8 @@ use POSIX ();
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 use Socket qw(AF_UNIX SOCK_STREAM SOL_SOCKET SO_RCVBUF SO_SNDBUF);
 use Scalar::Util qw(weaken);
-use parent 'Perl::Pure::TLS';
-use Perl::Pure::TLS::Record ();
+use parent 'Perl::Standalone::TLS';
+use Perl::Standalone::TLS::Record ();
 
 my $owner = $$;
 my (@fds, @pids, $workers, $tile, $large, $reader);
@@ -64,7 +64,7 @@ my sub child ($fd) {
         my $cmd = recv_all($fd, 1);
         return if $cmd eq 'q';
         if ($cmd eq 'k') {
-            $r = Perl::Pure::TLS::Record->new(recv_all($fd, 32));
+            $r = Perl::Standalone::TLS::Record->new(recv_all($fd, 32));
             next;
         }
         if ($cmd eq 'x') {
@@ -144,7 +144,7 @@ my sub stop_workers () {
 # When the reader is replaced (including KeyUpdate) or destroyed, drop
 # all worker references to its state. Only one connection is active.
 my $generation = 0;
-sub Perl::Pure::TLS::Parallel::Epoch::DESTROY ($token) {
+sub Perl::Standalone::TLS::Parallel::Epoch::DESTROY ($token) {
     local ($!, $@, $?);
     return if $$ != $owner || $$token != $generation;
     local $SIG{PIPE} = 'IGNORE';
@@ -156,7 +156,7 @@ sub Perl::Pure::TLS::Parallel::Epoch::DESTROY ($token) {
 my sub select_key ($r) {
     return if $reader && $reader == $r;
     my $id = ++$generation;
-    $r->{parallel} = bless \$id, 'Perl::Pure::TLS::Parallel::Epoch';
+    $r->{parallel} = bless \$id, 'Perl::Standalone::TLS::Parallel::Epoch';
     send_all($_, 'k' . $r->{secret}) for @fds;
     $reader = $r;
     weaken($reader);

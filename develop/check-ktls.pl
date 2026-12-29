@@ -4,15 +4,15 @@ use experimental qw(lexical_subs signatures bitwise);
 
 use IO::Socket::INET;
 use Test::More;
-use Perl::Pure::TLS::KTLS;
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
-use Perl::Pure::TLS::Record;
+use Perl::Standalone::TLS::KTLS;
+use Perl::Standalone::TLS::CipherSuite qw(cipher_suite);
+use Perl::Standalone::TLS::Record;
 
 my $rekey = shift // 'auto';
 my $chacha = shift // '';
 die "Usage: $0 [auto|require|reject] [chacha]\n"
     unless !@ARGV && ($chacha eq '' || $chacha eq 'chacha') && $rekey =~ /\A(?:auto|require|reject)\z/;
-die "Unsupported kTLS ABI\n" unless Perl::Pure::TLS::KTLS::supported();
+die "Unsupported kTLS ABI\n" unless Perl::Standalone::TLS::KTLS::supported();
 
 # Supply matching application secrets to a native TLS sender and a
 # kernel receiver. Exercise the socket wrapper, including failure state.
@@ -26,15 +26,15 @@ my sub pair ($id = 0x1301) {
     my $rx = $listener->accept or die "accept: $!";
     my $suite = cipher_suite($id);
     my $secret = pack 'C*', 1 .. $suite->{bits} / 8;
-    my ($writer, $reader, $peer) = map { Perl::Pure::TLS::Record->new($_, $suite) }
+    my ($writer, $reader, $peer) = map { Perl::Standalone::TLS::Record->new($_, $suite) }
         scalar(reverse $secret), $secret, $secret;
     my $client = bless {
         state => 'connected', idle => 0, wire => '', fragment => '', plaintext => '',
         outgoing => '', suite => $suite, reader => $reader, writer => $writer,
-    }, 'Perl::Pure::TLS::Client';
+    }, 'Perl::Standalone::TLS::Client';
     my $tls = bless {
         fh => $rx, client => $client, timeout => 2, pid => $$, tid => 0,
-    }, 'Perl::Pure::TLS::KTLS';
+    }, 'Perl::Standalone::TLS::KTLS';
     return ($tls, $peer, $tx);
 }
 

@@ -2,15 +2,15 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::Native;
+package Perl::Standalone::TLS::Native;
 
-use Perl::Pure::Native v0.0.1 ();
+use Perl::Standalone::Native v0.1.0 ();
 
 # x86 checks CPUID in the image. Apple silicon has AES and PMULL.
 # On Linux arm64 use the portable implementation unless the kernel
 # advertises all three required features through AT_HWCAP.
 my sub hardware () {
-    return 1 unless Perl::Pure::Native::target() eq 'linux-arm64';
+    return 1 unless Perl::Standalone::Native::target() eq 'linux-arm64';
     open my $fh, '<:raw', '/proc/self/auxv' or die "Cannot check arm64 CPU features: $!";
     my $features = 0;
     while ((read($fh, my $entry, 16) // 0) == 16) {
@@ -34,8 +34,8 @@ sub instance ($class, $mode = 'auto') {
     return $instance if $instance;
 
     my $dispatch = chr(hardware());
-    require Perl::Pure::TLS::Native::Images;
-    my $lib = Perl::Pure::Native->load(Perl::Pure::TLS::Native::Images::images(), $mode);
+    require Perl::Standalone::TLS::Native::Images;
+    my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images(), $mode);
     my $invoke = $lib->function('pptls_transform');
     my $self = bless { invoke => $invoke, dispatch => $dispatch }, $class;
     $self->self_test;

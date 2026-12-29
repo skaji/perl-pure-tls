@@ -2,10 +2,10 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::CipherSuite;
+package Perl::Standalone::TLS::CipherSuite;
 
 use Exporter 'import';
-use Perl::Pure::TLS::Native ();
+use Perl::Standalone::TLS::Native ();
 
 our @EXPORT_OK = qw(cipher_suite offered_suites);
 
@@ -23,7 +23,7 @@ sub offered_suites () { return map { $_->{id} } @suites }
 sub cipher_suite ($id) {
     for my $suite (@suites) {
         next unless $suite->{id} == $id;
-        my $crypto = Perl::Pure::TLS::Native->instance;
+        my $crypto = Perl::Standalone::TLS::Native->instance;
         my ($seal, $open) = $id == 0x1303 ? qw(chacha_seal chacha_open) : qw(seal open);
         return {
             $suite->%*,

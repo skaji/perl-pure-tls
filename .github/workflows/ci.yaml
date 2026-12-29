@@ -21,7 +21,7 @@ on:
 env:
   CPM_URL: https://github.com/skaji/cpm/releases/download/v1.1.7/cpm
   CPM_SHA256: 7375479d039ed1fc97e79e6a333b72e5536247d6fd52ca7e2aac16b0142da959
-  HTTP_TINY_REF: 69445370b8271a617b367d2aec79ccc167d3f8c0
+  HTTP_TINY_REF: 47e738623405bdddb138c99bb0db8455d317bd23
 
 jobs:
   test-linux:
@@ -43,7 +43,7 @@ jobs:
           path: http-tiny
           persist-credentials: false
       - &install-native
-        name: Install Perl::Pure::Native from CPAN
+        name: Install Perl::Standalone::Native from CPAN
         run: |
           curl -fsSL --retry 3 "$CPM_URL" -o "$RUNNER_TEMP/cpm"
           echo "$CPM_SHA256  $RUNNER_TEMP/cpm" | shasum -a 256 -c -
@@ -67,7 +67,7 @@ jobs:
   test-native:
     env:
       PERL_BIN: /usr/bin/perl
-      PURE_TLS_FIXTURE: native-build/fixture
+      STANDALONE_TLS_FIXTURE: native-build/fixture
     strategy:
       fail-fast: false
       matrix:
@@ -97,7 +97,7 @@ jobs:
       - name: Rebuild and exercise the host image
         run: |
           /usr/bin/perl develop/build-native.pl
-          target=$(/usr/bin/perl -MPerl::Pure::Native -e 'print Perl::Pure::Native::target()')
+          target=$(/usr/bin/perl -MPerl::Standalone::Native -e 'print Perl::Standalone::Native::target()')
           /usr/bin/perl develop/embed-native.pl "$target"
           /usr/bin/perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
           /usr/bin/prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r t xt
@@ -173,11 +173,11 @@ jobs:
           echo "$SHA256  native-build/native-get.pl" | shasum -a 256 -c -
           /usr/bin/perl native-build/native-get.pl --check
           go build -o native-build/fixture develop/server.go
-          PURE_TLS_FIXTURE=native-build/fixture /usr/bin/prove -v xt/native-fatpack.t
+          STANDALONE_TLS_FIXTURE=native-build/fixture /usr/bin/prove -v xt/native-fatpack.t
       - name: Verify the same script with Strawberry Perl
         if: runner.os == 'Windows'
         env:
-          PURE_TLS_FIXTURE: native-build/fixture.exe
+          STANDALONE_TLS_FIXTURE: native-build/fixture.exe
         run: |
           if ((Get-FileHash native-build/native-get.pl).Hash -ne $env:SHA256) { throw "Unexpected script digest" }
           perl native-build/native-get.pl --check
@@ -190,7 +190,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 12
     env:
-      PURE_TLS_FIXTURE: native-build/fixture.exe
+      STANDALONE_TLS_FIXTURE: native-build/fixture.exe
     strategy:
       fail-fast: false
       matrix:
@@ -208,7 +208,7 @@ jobs:
         with:
           distribution: strawberry
           perl-version: ${{ matrix.perl }}
-      - name: Install Perl::Pure::Native from CPAN
+      - name: Install Perl::Standalone::Native from CPAN
         run: |
           curl.exe -fsSL --retry 3 $env:CPM_URL -o "$env:RUNNER_TEMP/cpm"
           if ($LASTEXITCODE) { exit 1 }
@@ -235,7 +235,7 @@ jobs:
       - name: Verify public HTTPS on Windows
         if: inputs.windows_live
         env:
-          PURE_TLS_LIVE: 1
+          STANDALONE_TLS_LIVE: 1
         run: |
           Remove-Item Env:SSL_CERT_FILE -ErrorAction SilentlyContinue
           perl -Ilib -Ihttp-tiny/lib eg/get.pl

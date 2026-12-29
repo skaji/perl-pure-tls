@@ -4,8 +4,8 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use Digest::SHA qw(sha256 sha384);
-use Perl::Pure::TLS::Client;
-use Perl::Pure::TLS::Wire qw(server_hello signature);
+use Perl::Standalone::TLS::Client;
+use Perl::Standalone::TLS::Wire qw(server_hello signature);
 use lib 't/lib';
 use Trace;
 
@@ -24,11 +24,11 @@ my sub record ($bytes) { return pack('Cn n/a*', 22, 0x0303, $bytes) }
 
 my sub start () {
     no warnings 'redefine';
-    local *Perl::Pure::TLS::Random::bytes = sub ($size) {
+    local *Perl::Standalone::TLS::Random::bytes = sub ($size) {
         die "unexpected size" if $size != 64;
         return ('r' x 32) . $v{private};
     };
-    my $client = Perl::Pure::TLS::Client->new('example.org', 'unused');
+    my $client = Perl::Standalone::TLS::Client->new('example.org', 'unused');
     my $wire = $client->drain;
     return ($client, substr($wire, 5));
 }
@@ -96,7 +96,7 @@ $value = "a" x 20000;
 $hrr = hello($change . $version . cookie($value));
 {
     no warnings 'redefine';
-    local *Perl::Pure::TLS::Random::bytes = sub ($size) { return "\x11" x $size };
+    local *Perl::Standalone::TLS::Random::bytes = sub ($size) { return "\x11" x $size };
     $c->feed(record(substr($hrr, 0, 16384)) . record(substr($hrr, 16384)));
 }
 $wire = $c->drain;
@@ -108,7 +108,7 @@ $second = offer($ch2);
 is delete($second->{ext}{44}), pack('n/a*', $value), 'echo full cookie across fragments';
 my $new_share = delete $second->{ext}{51};
 is substr($new_share, 0, 7), pack('n3C', 69, 23, 65, 4), 'one uncompressed P-256 share';
-ok Perl::Pure::TLS::EC::public_key('p256', substr($new_share, 6)), 'valid P-256 public point';
+ok Perl::Standalone::TLS::EC::public_key('p256', substr($new_share, 6)), 'valid P-256 public point';
 delete $first->{ext}{51};
 is_deeply $second, $first, 'only cookie and key share change';
 is $c->{transcript}->clone->digest, sha256("\xfe\0\0\x20", sha256($ch1), $hrr, $ch2),

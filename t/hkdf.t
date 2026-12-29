@@ -4,7 +4,7 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use Digest::SHA qw(sha256_hex);
-use Perl::Pure::TLS::HKDF;
+use Perl::Standalone::TLS::HKDF;
 
 # RFC 5869 Appendix A.1-A.3. Feed the published PRK directly to Expand
 # so an Extract bug cannot change the inputs to the second set of tests.
@@ -42,44 +42,44 @@ my @cases = (
 for my $i (0 .. $#cases) {
     my $c = $cases[$i];
     my $name = 'RFC 5869 A.' . ($i + 1);
-    my $prk = Perl::Pure::TLS::HKDF::extract($c->{salt}, $c->{ikm});
+    my $prk = Perl::Standalone::TLS::HKDF::extract($c->{salt}, $c->{ikm});
     is unpack('H*', $prk), $c->{prk}, "$name Extract";
-    my $okm = Perl::Pure::TLS::HKDF::expand(pack('H*', $c->{prk}), $c->{info}, $c->{len});
+    my $okm = Perl::Standalone::TLS::HKDF::expand(pack('H*', $c->{prk}), $c->{info}, $c->{len});
     is unpack('H*', $okm), $c->{okm}, "$name Expand";
 }
 
 my $prk = pack 'H*', $cases[0]{prk};
 my $info = $cases[0]{info};
 for my $n (0, 1, 31, 32, 33) {
-    my $out = Perl::Pure::TLS::HKDF::expand($prk, $info, $n);
+    my $out = Perl::Standalone::TLS::HKDF::expand($prk, $info, $n);
     is unpack('H*', $out), substr($cases[0]{okm}, 0, $n * 2), "first $n octets";
 }
 
 # Independently computed with OpenSSL HKDF EXPAND_ONLY using A.1 PRK and info.
-my $max = Perl::Pure::TLS::HKDF::expand($prk, $info, 255 * 32);
+my $max = Perl::Standalone::TLS::HKDF::expand($prk, $info, 255 * 32);
 is length($max), 8160, 'maximum output length';
 is sha256_hex($max), '06ce7419405a88a66ba5c9795579cb05130c85101924d187552a0f7f57deb091',
     'single-octet block counter up to 255';
 
 for my $bad (-1, 1.5, 8161, "1\n") {
-    ok !eval { Perl::Pure::TLS::HKDF::expand($prk, $info, $bad); 1 }, 'reject invalid length';
+    ok !eval { Perl::Standalone::TLS::HKDF::expand($prk, $info, $bad); 1 }, 'reject invalid length';
 }
-ok !eval { Perl::Pure::TLS::HKDF::expand('a' x 31, '', 1); 1 }, 'reject short PRK';
-ok !eval { Perl::Pure::TLS::HKDF::extract(undef, ''); 1 }, 'reject undefined salt';
-ok !eval { Perl::Pure::TLS::HKDF::extract('', "\x{100}"); 1 }, 'reject wide IKM';
-ok !eval { Perl::Pure::TLS::HKDF::expand($prk, "\x{100}", 1); 1 }, 'reject wide info';
+ok !eval { Perl::Standalone::TLS::HKDF::expand('a' x 31, '', 1); 1 }, 'reject short PRK';
+ok !eval { Perl::Standalone::TLS::HKDF::extract(undef, ''); 1 }, 'reject undefined salt';
+ok !eval { Perl::Standalone::TLS::HKDF::extract('', "\x{100}"); 1 }, 'reject wide IKM';
+ok !eval { Perl::Standalone::TLS::HKDF::expand($prk, "\x{100}", 1); 1 }, 'reject wide info';
 
 # RFC 5869 A.1 inputs with SHA-384, checked with OpenSSL HKDF.
-my $prk384 = Perl::Pure::TLS::HKDF::extract($cases[0]{salt}, $cases[0]{ikm}, 384);
+my $prk384 = Perl::Standalone::TLS::HKDF::extract($cases[0]{salt}, $cases[0]{ikm}, 384);
 is unpack('H*', $prk384),
     '704b39990779ce1dc548052c7dc39f303570dd13fb39f7acc564680bef80e8de'
   . 'c70ee9a7e1f3e293ef68eceb072a5ade', 'SHA-384 Extract';
-is unpack('H*', Perl::Pure::TLS::HKDF::expand($prk384, $info, 66, 384)),
+is unpack('H*', Perl::Standalone::TLS::HKDF::expand($prk384, $info, 66, 384)),
     '9b5097a86038b805309076a44b3a9f38063e25b516dcbf369f394cfab43685f7'
   . '48b6457763e4f0204fc5d95d1da3e62587b22eb8943d0fab6bb631a2fe9df1a68c6c',
     'SHA-384 Expand across blocks';
-ok !eval { Perl::Pure::TLS::HKDF::expand($prk384, '', 255 * 48 + 1, 384); 1 }, 'SHA-384 limit';
-ok !eval { Perl::Pure::TLS::HKDF::expand($prk, '', 1, 384); 1 }, 'short SHA-384 key';
-ok !eval { Perl::Pure::TLS::HKDF::extract('', '', 512); 1 }, 'unsupported hash';
+ok !eval { Perl::Standalone::TLS::HKDF::expand($prk384, '', 255 * 48 + 1, 384); 1 }, 'SHA-384 limit';
+ok !eval { Perl::Standalone::TLS::HKDF::expand($prk, '', 1, 384); 1 }, 'short SHA-384 key';
+ok !eval { Perl::Standalone::TLS::HKDF::extract('', '', 512); 1 }, 'unsupported hash';
 
 done_testing;

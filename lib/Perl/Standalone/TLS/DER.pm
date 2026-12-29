@@ -2,7 +2,7 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::DER;
+package Perl::Standalone::TLS::DER;
 
 # A forward-only reader for the subset of DER needed by X.509. A child
 # reader can never consume a sibling's bytes. Call end on every reader.

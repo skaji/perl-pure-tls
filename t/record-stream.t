@@ -5,13 +5,13 @@ use experimental qw(bitwise);
 
 use Test::More;
 use Digest::SHA qw(sha256_hex);
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
-use Perl::Pure::TLS::Client;
-use Perl::Pure::TLS::Native ();
-use Perl::Pure::TLS::Record;
+use Perl::Standalone::TLS::CipherSuite qw(cipher_suite);
+use Perl::Standalone::TLS::Client;
+use Perl::Standalone::TLS::Native ();
+use Perl::Standalone::TLS::Record;
 
-my $native = Perl::Pure::TLS::Native->instance;
-my $record = 'Perl::Pure::TLS::Record';
+my $native = Perl::Standalone::TLS::Native->instance;
+my $record = 'Perl::Standalone::TLS::Record';
 
 # Node.js HMAC and AES-GCM records with high sequence numbers. Send
 # directly through the AEAD to model peers above our transmit limit.
@@ -78,7 +78,7 @@ my sub connected () {
     return bless {
         state => 'connected', idle => 0, wire => '', fragment => '',
         plaintext => '', outgoing => '', reader => $record->new('r' x 32),
-    }, 'Perl::Pure::TLS::Client';
+    }, 'Perl::Standalone::TLS::Client';
 }
 
 # A failed record invalidates the entire connection, including earlier

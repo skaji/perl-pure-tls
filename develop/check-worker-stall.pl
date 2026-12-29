@@ -6,8 +6,8 @@ use Errno qw(ECHILD EAGAIN EINTR);
 use POSIX ();
 use Test::More;
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
-use Perl::Pure::TLS::Client;
-use Perl::Pure::TLS::Record;
+use Perl::Standalone::TLS::Client;
+use Perl::Standalone::TLS::Record;
 
 # Exercise a short request, then a child that stalls partway through
 # a reply. The stall ends by itself if the parent's deadline regresses.
@@ -44,23 +44,23 @@ BEGIN {
         return CORE::syswrite($fd, $buf, $n > 97 ? 97 : $n, $off);
     };
 }
-require Perl::Pure::TLS::Parallel;
-Perl::Pure::TLS::Parallel->start(1, 2, 2);
+require Perl::Standalone::TLS::Parallel;
+Perl::Standalone::TLS::Parallel->start(1, 2, 2);
 close $report;
-my $writer = Perl::Pure::TLS::Record->new('w' x 32);
+my $writer = Perl::Standalone::TLS::Record->new('w' x 32);
 my $client = bless {
     state => 'connected', fragment => '', wire => '', idle => 0,
-    plaintext => '', outgoing => '', reader => Perl::Pure::TLS::Record->new('w' x 32),
-}, 'Perl::Pure::TLS::Client';
+    plaintext => '', outgoing => '', reader => Perl::Standalone::TLS::Record->new('w' x 32),
+}, 'Perl::Standalone::TLS::Client';
 
 my $first = join '', map { $writer->seal(23, $_ x 1024) } 'a', 'b';
-Perl::Pure::TLS::Parallel::_feed($client, $first);
+Perl::Standalone::TLS::Parallel::_feed($client, $first);
 ok $retry > 2, 'retry EAGAIN and EINTR while sending a job';
 ok $client->read(4096) eq ('a' x 1024) . ('b' x 1024), 'short transfers preserve wire order';
 my $stalled = join '', map { $writer->seal(23, $_ x 1024) } 's', 't';
 $client->{outgoing} = 'queued';
 my $start = clock_gettime(CLOCK_MONOTONIC);
-eval { Perl::Pure::TLS::Parallel::_feed($client, $stalled) };
+eval { Perl::Standalone::TLS::Parallel::_feed($client, $stalled) };
 my $error = $@;
 my $elapsed = clock_gettime(CLOCK_MONOTONIC) - $start;
 like $error, qr/Worker timed out/, 'partial worker reply cannot block the parent';

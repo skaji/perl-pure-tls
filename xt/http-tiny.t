@@ -11,7 +11,7 @@ plan skip_all => 'Put the HTTP::Tiny fork first in PERL5LIB' unless HTTP::Tiny->
 my $server = Loopback->start;
 my $url = $server->url;
 my $peer = '127.0.0.1';
-my $backend = 'Perl::Pure::TLS';
+my $backend = 'Perl::Standalone::TLS';
 
 local @INC = (sub {
     die "Unexpected external SSL module" if $_[1] =~ m{\A(?:IO/Socket/SSL|Net/SSLeay)\.pm\z};

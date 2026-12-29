@@ -2,14 +2,14 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::X509;
+package Perl::Standalone::TLS::X509;
 
 use MIME::Base64 qw(decode_base64 encode_base64);
 use Time::Local qw(timegm);
-use Perl::Pure::TLS::DER;
-use Perl::Pure::TLS::Distrust ();
-use Perl::Pure::TLS::PKIX;
-use Perl::Pure::TLS::RSA;
+use Perl::Standalone::TLS::DER;
+use Perl::Standalone::TLS::Distrust ();
+use Perl::Standalone::TLS::PKIX;
+use Perl::Standalone::TLS::RSA;
 
 # RFC 5480 named curves. Keep the curve distinct from the hash used by
 # the issuer. For example, an RSA CA can issue a P-256 server certificate.
@@ -19,8 +19,8 @@ my %curves = (
 );
 
 my sub subject_key ($der) {
-    Perl::Pure::TLS::Distrust::check_spki($der);
-    my $spki = Perl::Pure::TLS::DER->new($der)->sequence;
+    Perl::Standalone::TLS::Distrust::check_spki($der);
+    my $spki = Perl::Standalone::TLS::DER->new($der)->sequence;
     my $algorithm = $spki->sequence;
     my $oid = $algorithm->oid;
     my $bytes = $spki->octets;
@@ -28,7 +28,7 @@ my sub subject_key ($der) {
     if ($oid eq '2a864886f70d010101') {  # rsaEncryption
         die "Invalid rsaEncryption parameters\n" unless $algorithm->take(5) eq '';
         $algorithm->end;
-        return (key_type => 'rsa', key => Perl::Pure::TLS::RSA::public_key($bytes));
+        return (key_type => 'rsa', key => Perl::Standalone::TLS::RSA::public_key($bytes));
     }
     die "Unsupported certificate public key algorithm\n" unless $oid eq '2a8648ce3d0201';
     my $curve = $curves{$algorithm->oid} // die "Unsupported EC named curve\n";
@@ -40,8 +40,8 @@ my sub subject_key ($der) {
 
 # Validate points before use, avoiding EC arithmetic for unrelated roots.
 my sub ec_key ($cert) {
-    require Perl::Pure::TLS::EC;
-    return $cert->{key} //= Perl::Pure::TLS::EC::public_key($cert->{key_type}, $cert->{point});
+    require Perl::Standalone::TLS::EC;
+    return $cert->{key} //= Perl::Standalone::TLS::EC::public_key($cert->{key_type}, $cert->{point});
 }
 
 # RFC 4055 permits absent or NULL parameters for SHA-2 identifiers.
@@ -89,7 +89,7 @@ my %certificate_signatures = (
 );
 
 my sub certificate_algorithm ($bytes) {
-    my $algorithm = Perl::Pure::TLS::DER->new($bytes);
+    my $algorithm = Perl::Standalone::TLS::DER->new($bytes);
     my $oid = $algorithm->oid;
     if ($oid eq '2a864886f70d01010a') {  # RSASSA-PSS
         my $hash = pss_parameters($algorithm->sequence);
@@ -126,7 +126,7 @@ my sub date ($validity) {
 my sub name ($tbs) {
     my $der = $tbs->take(0x30);
     die "Oversized certificate name\n" if length($der) > 4096;
-    my $rdns = Perl::Pure::TLS::DER->new($der);
+    my $rdns = Perl::Standalone::TLS::DER->new($der);
     while ($rdns->more) {
         my $set = $rdns->sequence(0x31);
         die "Empty relative distinguished name\n" unless $set->more;
@@ -162,7 +162,7 @@ my sub extensions ($cert, $explicit) {
         my $oid = $extension->oid;
         die "Duplicate certificate extension\n" if $seen{$oid}++;
         my $critical = $extension->flag;
-        my $value = Perl::Pure::TLS::DER->new($extension->take(4));
+        my $value = Perl::Standalone::TLS::DER->new($extension->take(4));
         $extension->end;
 
         if ($oid eq '551d13') {  # basicConstraints
@@ -184,11 +184,11 @@ my sub extensions ($cert, $explicit) {
             }
             die "Certificate does not allow server authentication\n" unless $ok;
         } elsif ($oid eq '551d11') {  # subjectAltName
-            $cert->{names} = Perl::Pure::TLS::PKIX::subject_alt_names($value->sequence, $critical);
+            $cert->{names} = Perl::Standalone::TLS::PKIX::subject_alt_names($value->sequence, $critical);
             die "Empty subject requires critical subjectAltName\n"
                 if !$critical && !length($cert->{subject});
         } elsif ($oid eq '551d1e') {  # nameConstraints
-            $cert->{constraints} = Perl::Pure::TLS::PKIX::name_constraints($value->sequence);
+            $cert->{constraints} = Perl::Standalone::TLS::PKIX::name_constraints($value->sequence);
         } else {
             die "Unsupported critical certificate extension\n" if $critical;
             # Fail closed on TLS Feature (including Must-Staple), policy
@@ -206,7 +206,7 @@ my sub certificate ($bytes, $anchor = 0) {
     die "Invalid certificate size\n"
         if !defined($bytes) || ref($bytes) || !length($bytes) || length($bytes) > 65536;
     die "Expected DER certificate bytes\n" unless utf8::downgrade($bytes, 1);
-    my $outer = Perl::Pure::TLS::DER->new($bytes);
+    my $outer = Perl::Standalone::TLS::DER->new($bytes);
     my $body = $outer->sequence;
     $outer->end;
     my $signed = $body->take(0x30, 1);
@@ -214,7 +214,7 @@ my sub certificate ($bytes, $anchor = 0) {
     my $signature = $body->octets;
     $body->end;
 
-    my $tbs = Perl::Pure::TLS::DER->new($signed)->sequence;
+    my $tbs = Perl::Standalone::TLS::DER->new($signed)->sequence;
     my $version = $tbs->sequence(0xa0);
     die "Only X.509 v3 certificates are supported\n" unless $version->number == 2;
     $version->end;
@@ -288,7 +288,7 @@ my sub check_issuer ($issuer, $below, $state) {
     for my $child ($below->@*) {
         next if $child->{ca} && $child->{subject} eq $child->{issuer};
         ++$intermediates if $child->{ca};
-        Perl::Pure::TLS::PKIX::check_constraints(
+        Perl::Standalone::TLS::PKIX::check_constraints(
             $issuer->{constraints}, $child->{names}, \$state->{comparisons},
         ) if $issuer->{constraints};
     }
@@ -299,12 +299,12 @@ my sub check_issuer ($issuer, $below, $state) {
 my sub verify_issuer_signature ($issuer, $method, $hash, $message, $signature) {
     if ($method eq 'ecdsa') {
         die "Expected an ECDSA issuer key\n" if $issuer->{key_type} eq 'rsa';
-        return Perl::Pure::TLS::EC::verify(ec_key($issuer), $hash, $message, $signature);
+        return Perl::Standalone::TLS::EC::verify(ec_key($issuer), $hash, $message, $signature);
     }
     die "Expected an RSA issuer key\n" unless $issuer->{key_type} eq 'rsa';
-    return Perl::Pure::TLS::RSA::verify_pss($issuer->{key}, $hash, $message, $signature)
+    return Perl::Standalone::TLS::RSA::verify_pss($issuer->{key}, $hash, $message, $signature)
         if $method eq 'pss';
-    return Perl::Pure::TLS::RSA::verify_pkcs1($issuer->{key}, $hash, $message, $signature)
+    return Perl::Standalone::TLS::RSA::verify_pkcs1($issuer->{key}, $hash, $message, $signature)
         if $method eq 'pkcs1';
     die "Unsupported certificate signature algorithm\n";
 }
@@ -341,7 +341,7 @@ sub verify_chain ($chain, $hostname, $ca_file, $epoch) {
     die "Server certificate cannot be a CA\n" if $leaf->{ca};
     die "Server key usage does not allow digital signatures\n"
         if defined($leaf->{usage}) && !($leaf->{usage} & 128);
-    Perl::Pure::TLS::PKIX::check_identity($leaf->{names}, $hostname);
+    Perl::Standalone::TLS::PKIX::check_identity($leaf->{names}, $hostname);
     my $issuers = read_roots($ca_file);
     push $issuers->{$_->{subject}}->@*, $_ for @others;
     _build_path([$leaf], {
@@ -365,9 +365,9 @@ sub verify_signature ($leaf, $message, $signature, $scheme = 0x0804) {
     my $profile = $tls_signatures{$scheme} // die "Unsupported CertificateVerify scheme\n";
     my ($key_type, $hash) = $profile->@*;
     die "CertificateVerify key type mismatch\n" unless $leaf->{key_type} eq $key_type;
-    return Perl::Pure::TLS::RSA::verify_pss($leaf->{key}, $hash, $message, $signature)
+    return Perl::Standalone::TLS::RSA::verify_pss($leaf->{key}, $hash, $message, $signature)
         if $key_type eq 'rsa';
-    return Perl::Pure::TLS::EC::verify($leaf->{key}, $hash, $message, $signature);
+    return Perl::Standalone::TLS::EC::verify($leaf->{key}, $hash, $message, $signature);
 }
 
 1;

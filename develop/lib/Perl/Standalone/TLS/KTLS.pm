@@ -2,11 +2,11 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::KTLS;
+package Perl::Standalone::TLS::KTLS;
 
 # Experimental receive-only Linux kTLS. The client still handles
 # the handshake, certificate verification, writes and post-handshake state.
-use parent 'Perl::Pure::TLS';
+use parent 'Perl::Standalone::TLS';
 use Config;
 use Errno qw(EAGAIN EINTR EWOULDBLOCK);
 

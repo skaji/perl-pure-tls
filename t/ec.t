@@ -4,12 +4,12 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use Math::BigInt;
-use Perl::Pure::TLS::EC ();
+use Perl::Standalone::TLS::EC ();
 
 my sub bytes (@hex) { return pack 'H*', join '', @hex }
-my $public = \&Perl::Pure::TLS::EC::public_key;
-my $verify = \&Perl::Pure::TLS::EC::verify;
-my $shared = \&Perl::Pure::TLS::EC::shared_secret;
+my $public = \&Perl::Standalone::TLS::EC::public_key;
+my $verify = \&Perl::Standalone::TLS::EC::verify;
+my $shared = \&Perl::Standalone::TLS::EC::shared_secret;
 
 # RFC 5903 section 8.1. Prefix the fixed-width coordinates with 04 for TLS.
 my $initiator = bytes('c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433');
@@ -27,24 +27,24 @@ my $order = bytes('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632
 {
     no warnings 'redefine';
     my @samples = ("\0" x 32, $order, "\xff" x 32, $initiator);
-    local *Perl::Pure::TLS::Random::bytes = sub ($n) {
+    local *Perl::Standalone::TLS::Random::bytes = sub ($n) {
         die "Expected 32 bytes" unless $n == 32;
         return shift @samples;
     };
-    my ($secret, $point) = Perl::Pure::TLS::EC::generate();
+    my ($secret, $point) = Perl::Standalone::TLS::EC::generate();
     is $secret, $initiator, 'resample zero and out-of-range scalars';
     is unpack('H*', $point), unpack('H*', $i_pub), 'initiator public key';
 }
 {
     no warnings 'redefine';
-    local *Perl::Pure::TLS::Random::bytes = sub { die "No random source" };
-    eval { Perl::Pure::TLS::EC::generate() };
+    local *Perl::Standalone::TLS::Random::bytes = sub { die "No random source" };
+    eval { Perl::Standalone::TLS::EC::generate() };
     like $@, qr/No random source/, 'propagate entropy failure';
 }
 {
     no warnings 'redefine';
-    local *Perl::Pure::TLS::Random::bytes = sub { return "\0" x 32 };
-    eval { Perl::Pure::TLS::EC::generate() };
+    local *Perl::Standalone::TLS::Random::bytes = sub { return "\0" x 32 };
+    eval { Perl::Standalone::TLS::EC::generate() };
     like $@, qr/Cannot generate/, 'bound rejection sampling';
 }
 is unpack('H*', $shared->($initiator, $r_pub)), $expected, 'initiator shared secret';

@@ -2,13 +2,13 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::EC;
+package Perl::Standalone::TLS::EC;
 
 use Digest::SHA qw(sha256 sha384);
 use Math::BigInt;
 use POSIX qw(floor);
-use Perl::Pure::TLS::DER;
-use Perl::Pure::TLS::Random ();
+use Perl::Standalone::TLS::DER;
+use Perl::Standalone::TLS::Random ();
 
 # Field elements have little-endian 16-bit limbs. Points use homogeneous
 # coordinates (X:Y:Z) with affine coordinates (X/Z, Y/Z).
@@ -221,7 +221,7 @@ my sub valid_secret ($secret) {
 sub generate () {
     # Rejection sampling gives a uniform integer in [1, n-1].
     for (1 .. 64) {
-        my $secret = Perl::Pure::TLS::Random::bytes(32);
+        my $secret = Perl::Standalone::TLS::Random::bytes(32);
         next unless valid_secret($secret);
         my ($x, $y) = scale($curve{p256}{generator}, $secret);
         return ($secret, "\x04$x$y");
@@ -264,7 +264,7 @@ sub verify ($key, $hash, $message, $signature) {
     my $size = $c->{size};
     my $order = integer($c->{n});
     die "Oversized ECDSA signature\n" if length($signature) > 8 + 2 * $size;
-    my $der = Perl::Pure::TLS::DER->new($signature);
+    my $der = Perl::Standalone::TLS::DER->new($signature);
     my $seq = $der->sequence;
     $der->end;
     my $r = signature_integer($seq, $size, $order);

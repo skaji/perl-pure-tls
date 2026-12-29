@@ -2,7 +2,7 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::Random;
+package Perl::Standalone::TLS::Random;
 
 use Errno qw(EINTR);
 

@@ -13,7 +13,7 @@ plan skip_all => 'Default backend lacks TLS 1.3' unless eval { Net::SSLeay::TLS1
 
 my $server = Loopback->start;
 local @INC = (sub {
-    die "Unexpected opt-in TLS implementation" if $_[1] eq 'Perl/Pure/TLS.pm';
+    die "Unexpected opt-in TLS implementation" if $_[1] eq 'Perl/Standalone/TLS.pm';
     return;
 }, @INC);
 my $http = HTTP::Tiny->new(
@@ -25,5 +25,5 @@ my $response = $http->get($server->url, $req);
 is $response->{status}, 200, 'default backend GET' or diag $response->{content};
 isa_ok $http->{handle}{fh}, 'IO::Socket::SSL';
 is $http->get($server->url('wrong-host'), $req)->{status}, 599, 'default hostname verification';
-ok !$INC{'Perl/Pure/TLS.pm'}, 'optional backend was not loaded';
+ok !$INC{'Perl/Standalone/TLS.pm'}, 'optional backend was not loaded';
 done_testing;

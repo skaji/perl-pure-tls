@@ -7,9 +7,9 @@ use File::Temp qw(tempdir);
 use JSON::PP qw(decode_json);
 use Math::BigInt;
 use MIME::Base64 qw(decode_base64 encode_base64);
-use Perl::Pure::TLS::EC ();
-use Perl::Pure::TLS::RSA ();
-use Perl::Pure::TLS::X509;
+use Perl::Standalone::TLS::EC ();
+use Perl::Standalone::TLS::RSA ();
+use Perl::Standalone::TLS::X509;
 
 # Go-generated, independently signed certificates. Every negative path
 # validation case has a matching signature unless the test says otherwise.
@@ -34,7 +34,7 @@ my sub bundle ($id, @keys) {
 my $ca = bundle('ca', 'root');
 my sub verify (%args) {
     my $chain = $args{chain} // [$der{leaf}, $der{issuer}];
-    return Perl::Pure::TLS::X509::verify_chain(
+    return Perl::Standalone::TLS::X509::verify_chain(
         $chain, $args{host} // $host, $args{ca} // $ca, $args{time} // $now,
     );
 }
@@ -69,9 +69,9 @@ for my $name (qw(cn-only.example.test svc.example.test x.y.svc.example.test
 for my $invalid ('', '.', 'a..b', '-api.example.test', '*.svc.example.test',
     "api.example.test\0", "api.example.test\n", 'a' x 64, '127.1', '0x7f000001',
     '[::1', '1:2:3', '192.0.2.999', '0177.0.0.1', '192.0.02.1', "a\x{100}.test") {
-    ok !eval { Perl::Pure::TLS::PKIX::identity($invalid); 1 }, 'invalid reference identity';
+    ok !eval { Perl::Standalone::TLS::PKIX::identity($invalid); 1 }, 'invalid reference identity';
 }
-ok !eval { Perl::Pure::TLS::PKIX::check_identity([['dns', '192.0.2.1']], '192.0.2.1'); 1 },
+ok !eval { Perl::Standalone::TLS::PKIX::check_identity([['dns', '192.0.2.1']], '192.0.2.1'); 1 },
     'a DNS SAN cannot authenticate an IP address';
 
 rejects 'no CA file', qr/Cannot open CA bundle/, ca => "$dir/missing";
@@ -112,7 +112,7 @@ rejects 'oversized certificate', qr/size/, chain => ['x' x 65537];
 # blocked key must never become usable through a local trust anchor.
 for my $role (qw(leaf issuer root)) {
     no warnings 'redefine';
-    local *Perl::Pure::TLS::Distrust::check_spki = sub ($bytes) {
+    local *Perl::Standalone::TLS::Distrust::check_spki = sub ($bytes) {
         die "Blocked $role\n" if $bytes eq $der{"spki-$role"};
     };
     my $error = $role eq 'root' ? qr/No supported trust anchors/ : qr/Blocked $role/;
@@ -123,7 +123,7 @@ my $both = bundle('both', 'ec-root', 'root');
 {
     no warnings 'redefine';
     my $points = 0;
-    local *Perl::Pure::TLS::EC::public_key = sub { ++$points; die "Unexpected EC operation\n" };
+    local *Perl::Standalone::TLS::EC::public_key = sub { ++$points; die "Unexpected EC operation\n" };
     ok verify(ca => $both), 'RSA chain in a mixed CA bundle';
     is $points, 0, 'unrelated EC roots need no point validation';
 }
@@ -183,14 +183,14 @@ rejects 'ECDSA AlgorithmIdentifier with extra parameters', qr/Trailing DER/,
     chain => [$parameters, $der{'ec-issuer'}], ca => $both;
 
 my $message = "CertificateVerify\x00test";
-ok Perl::Pure::TLS::X509::verify_signature($leaf, $message, $der{salt32}),
+ok Perl::Standalone::TLS::X509::verify_signature($leaf, $message, $der{salt32}),
     'Go RSA-PSS signature with SHA-256, MGF1-SHA256 and 32 bytes of salt';
 for my $bits (2049, 2052, 2053, 4096) {
-    my $key = Perl::Pure::TLS::RSA::public_key($der{"rsa-key-$bits"});
+    my $key = Perl::Standalone::TLS::RSA::public_key($der{"rsa-key-$bits"});
     my $sig = $der{"rsa-sig-$bits"};
-    ok Perl::Pure::TLS::RSA::verify_pss($key, 'sha256', $message, $sig),
+    ok Perl::Standalone::TLS::RSA::verify_pss($key, 'sha256', $message, $sig),
         "Go RSA-PSS signature with a $bits-bit modulus";
-    eval { Perl::Pure::TLS::RSA::verify_pss($key, 'sha256', 'wrong', $sig) };
+    eval { Perl::Standalone::TLS::RSA::verify_pss($key, 'sha256', 'wrong', $sig) };
     like $@, qr/Invalid RSA-PSS signature/, "reject an altered message at $bits bits";
     next unless $bits == 2049;
 
@@ -198,13 +198,13 @@ for my $bits (2049, 2052, 2053, 4096) {
     # width but cannot fit the 256-byte encoded PSS message.
     my $large = $key->{n};
     substr($large, -1) = chr(ord(substr($large, -1)) - 1);
-    eval { Perl::Pure::TLS::RSA::verify_pss($key, 'sha256', $message, $large) };
+    eval { Perl::Standalone::TLS::RSA::verify_pss($key, 'sha256', $message, $large) };
     like $@, qr/Oversized RSA encoded message/, 'reject a nonzero leading PSS byte';
 }
 for my $method (qw(accuracy precision)) {
     local ($Math::BigInt::accuracy, $Math::BigInt::precision);
     Math::BigInt->$method(3);
-    ok Perl::Pure::TLS::X509::verify_signature(verify(), $message, $der{salt32}),
+    ok Perl::Standalone::TLS::X509::verify_signature(verify(), $message, $der{salt32}),
         "RSA verification ignores application $method";
     is(Math::BigInt->$method(), 3, "preserve application $method");
 }
@@ -219,7 +219,7 @@ for my $case (
     ['wide character in signature', $message, "\x{100}" x 256],
 ) {
     my ($name, $text, $signature) = $case->@*;
-    eval { Perl::Pure::TLS::X509::verify_signature($leaf, $text, $signature) };
+    eval { Perl::Standalone::TLS::X509::verify_signature($leaf, $text, $signature) };
     like $@, qr/RSA/, "reject RSA-PSS $name";
 }
 
@@ -230,9 +230,9 @@ for my $case (
     [$leaf, 0x0806, 'salt64'],
 ) {
     my ($cert, $scheme, $id) = $case->@*;
-    ok Perl::Pure::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme),
+    ok Perl::Standalone::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme),
         "authenticate CertificateVerify $id";
-    eval { Perl::Pure::TLS::X509::verify_signature($cert, 'wrong', $der{$id}, $scheme) };
+    eval { Perl::Standalone::TLS::X509::verify_signature($cert, 'wrong', $der{$id}, $scheme) };
     like $@, qr/signature/, "invalid message for $id";
 }
 for my $case (
@@ -243,7 +243,7 @@ for my $case (
     [$leaf, 0x0806, 'salt63'], [$leaf, 0x0806, 'salt65'],
 ) {
     my ($cert, $scheme, $id) = $case->@*;
-    eval { Perl::Pure::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme) };
+    eval { Perl::Standalone::TLS::X509::verify_signature($cert, $message, $der{$id}, $scheme) };
     like $@, qr/CertificateVerify|RSA-PSS/, sprintf("reject %s for scheme 0x%04x", $id, $scheme);
 }
 

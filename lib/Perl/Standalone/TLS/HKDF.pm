@@ -2,7 +2,7 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::HKDF;
+package Perl::Standalone::TLS::HKDF;
 
 use Digest::SHA qw(hmac_sha256 hmac_sha384);
 

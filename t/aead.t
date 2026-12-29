@@ -5,12 +5,12 @@ use experimental qw(bitwise);
 
 use Test::More;
 use Digest::SHA ();
-use Perl::Pure::TLS::KeySchedule qw(expand_label);
-use Perl::Pure::TLS::Native ();
+use Perl::Standalone::TLS::KeySchedule qw(expand_label);
+use Perl::Standalone::TLS::Native ();
 use lib 't/lib';
 use Trace;
 
-my $native = Perl::Pure::TLS::Native->instance;
+my $native = Perl::Standalone::TLS::Native->instance;
 # Always exercise portable AES. Allow optional instructions only when
 # the runtime selected them on this host.
 my @dispatch = ("\0");

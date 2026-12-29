@@ -4,7 +4,7 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use MIME::Base64 qw(decode_base64);
-use Perl::Pure::TLS::Distrust;
+use Perl::Standalone::TLS::Distrust;
 
 # The public keys are from https://repository.emsign.com/certs/<name>.crt
 # (openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER).
@@ -13,12 +13,12 @@ my $count = 0;
 while (<DATA>) {
     my ($name, $base64) = split;
     my $der = decode_base64($base64);
-    eval { Perl::Pure::TLS::Distrust::check_spki($der) };
+    eval { Perl::Standalone::TLS::Distrust::check_spki($der) };
     like $@, qr/Distrusted certificate public key/, "reject $name";
     ++$count;
 }
 is $count, 8, 'all affected eMudhra intermediates';
-ok Perl::Pure::TLS::Distrust::check_spki('unrelated key material'), 'unlisted SPKI';
+ok Perl::Standalone::TLS::Distrust::check_spki('unrelated key material'), 'unlisted SPKI';
 done_testing;
 
 __DATA__

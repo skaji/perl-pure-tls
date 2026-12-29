@@ -2,26 +2,26 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::Client;
+package Perl::Standalone::TLS::Client;
 
 use experimental qw(bitwise);
 use Digest::SHA ();
-use Perl::Pure::TLS::EC ();
-use Perl::Pure::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
-use Perl::Pure::TLS::Native ();
-use Perl::Pure::TLS::PKIX ();
-use Perl::Pure::TLS::Random ();
-use Perl::Pure::TLS::Record;
-use Perl::Pure::TLS::Wire qw(message client_hello server_hello check_extensions
+use Perl::Standalone::TLS::EC ();
+use Perl::Standalone::TLS::KeySchedule qw(expand_label handshake_secret master_secret finished);
+use Perl::Standalone::TLS::Native ();
+use Perl::Standalone::TLS::PKIX ();
+use Perl::Standalone::TLS::Random ();
+use Perl::Standalone::TLS::Record;
+use Perl::Standalone::TLS::Wire qw(message client_hello server_hello check_extensions
                             certificate_request certificates signature);
-use Perl::Pure::TLS::X509 ();
+use Perl::Standalone::TLS::X509 ();
 
 sub new ($class, $hostname, $ca_file) {
-    my ($kind, $name) = Perl::Pure::TLS::PKIX::identity($hostname);
+    my ($kind, $name) = Perl::Standalone::TLS::PKIX::identity($hostname);
     my $sni = $kind eq 'dns' ? $name : undef;
     utf8::downgrade($sni) if defined $sni;
-    my $crypto = Perl::Pure::TLS::Native->instance;
-    my ($random, $private) = unpack('a32a32', Perl::Pure::TLS::Random::bytes(64));
+    my $crypto = Perl::Standalone::TLS::Native->instance;
+    my ($random, $private) = unpack('a32a32', Perl::Standalone::TLS::Random::bytes(64));
     my $public = $crypto->x25519_public($private);
     my $hello = client_hello($random, $public, $sni);
     return bless {
@@ -58,7 +58,7 @@ my sub retry_hello ($self, $first, $reply, $raw) {
     $transcript->add(message(254, $hash), $raw);
     my $public = $first->{public};
     if ($reply->{group} == 23) {
-        ($self->{private}, $public) = Perl::Pure::TLS::EC::generate();
+        ($self->{private}, $public) = Perl::Standalone::TLS::EC::generate();
         $self->{group} = 23;
     }
     my $hello = client_hello($first->{random}, $public, $first->{sni}, $self->{group}, $reply->{cookie});
@@ -80,15 +80,15 @@ my sub receive_hello ($self, $body, $raw) {
     $self->{transcript}->add($raw);
     my $private = delete $self->{private};
     my $shared = $self->{group} == 23
-        ? Perl::Pure::TLS::EC::shared_secret($private, $reply->{peer})
-        : Perl::Pure::TLS::Native->instance->x25519($private, $reply->{peer});
+        ? Perl::Standalone::TLS::EC::shared_secret($private, $reply->{peer})
+        : Perl::Standalone::TLS::Native->instance->x25519($private, $reply->{peer});
     my $secret = handshake_secret($shared, $suite->{bits});
     my $hash = $self->{transcript}->clone->digest;
     $self->{master} = master_secret($secret);
     $self->{client_hs} = expand_label($secret, 'c hs traffic', $hash);
     $self->{server_hs} = expand_label($secret, 's hs traffic', $hash);
-    $self->{reader} = Perl::Pure::TLS::Record->new($self->{server_hs}, $suite);
-    $self->{writer} = Perl::Pure::TLS::Record->new($self->{client_hs}, $suite);
+    $self->{reader} = Perl::Standalone::TLS::Record->new($self->{server_hs}, $suite);
+    $self->{writer} = Perl::Standalone::TLS::Record->new($self->{client_hs}, $suite);
     $self->{state} = 'EncryptedExtensions';
 }
 
@@ -108,8 +108,8 @@ my sub finish_handshake ($self, $body, $before) {
     $self->{outgoing} .= $self->{writer}->seal(22, $response);
 
     my $master = delete $self->{master};
-    $self->{reader} = Perl::Pure::TLS::Record->new(expand_label($master, 's ap traffic', $hash), $self->{suite});
-    $self->{writer} = Perl::Pure::TLS::Record->new(expand_label($master, 'c ap traffic', $hash), $self->{suite});
+    $self->{reader} = Perl::Standalone::TLS::Record->new(expand_label($master, 's ap traffic', $hash), $self->{suite});
+    $self->{writer} = Perl::Standalone::TLS::Record->new(expand_label($master, 'c ap traffic', $hash), $self->{suite});
     $self->{state} = 'connected';
 }
 
@@ -171,13 +171,13 @@ my sub handshake ($self, $bytes) {
             certificate_request($body);
             $self->{requested} = 1;
         } elsif ($type == 11) {
-            $self->{leaf} = Perl::Pure::TLS::X509::verify_chain(
+            $self->{leaf} = Perl::Standalone::TLS::X509::verify_chain(
                 certificates($body), $self->{hostname}, $self->{ca_file}, time
             ) or die "Untrusted certificate";
             $self->{state} = 'CertificateVerify';
         } elsif ($type == 15) {
             my $signed = (' ' x 64) . "TLS 1.3, server CertificateVerify\0" . $before;
-            Perl::Pure::TLS::X509::verify_signature(delete($self->{leaf}), $signed, signature($body))
+            Perl::Standalone::TLS::X509::verify_signature(delete($self->{leaf}), $signed, signature($body))
                 or die "Invalid CertificateVerify";
             $self->{state} = 'Finished';
         } elsif ($type == 20) {

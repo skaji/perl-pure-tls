@@ -9,9 +9,9 @@ use MIME::Base64 qw(decode_base64);
 
 # Always check the committed set, even when testing a host-only rebuild.
 use lib 'lib';
-use Perl::Pure::TLS::Native::Images ();
+use Perl::Standalone::TLS::Native::Images ();
 
-my $images = Perl::Pure::TLS::Native::Images::images();
+my $images = Perl::Standalone::TLS::Native::Images::images();
 is_deeply [sort keys $images->%*], [qw(darwin-amd64 darwin-arm64 linux-amd64 linux-arm64 windows-amd64)],
     'the checked-in module covers all five targets';
 
@@ -21,10 +21,10 @@ for my $target (sort keys $images->%*) {
     ok length($bytes), "decompress $target";
     is sha256_hex($bytes // ''), $digest, "verify $target";
     ok index($bytes, "pptls_transform\0") >= 0, "$target has the TLS entry point";
-    ok index($bytes, 'bridge_v1_') < 0, "$target leaves the Perl bridge to Perl::Pure::Native";
+    ok index($bytes, 'bridge_v1_') < 0, "$target leaves the Perl bridge to Perl::Standalone::Native";
 }
 
-open my $fh, '<', $INC{'Perl/Pure/TLS/Native/Images.pm'} or die "Read image module: $!";
+open my $fh, '<', $INC{'Perl/Standalone/TLS/Native/Images.pm'} or die "Read image module: $!";
 local $/;
 my $source = <$fh>;
 for my $name (qw(bearssl sse2neon)) {

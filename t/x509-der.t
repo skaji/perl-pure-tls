@@ -3,11 +3,11 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 
 use Test::More;
-use Perl::Pure::TLS::DER;
-use Perl::Pure::TLS::PKIX;
+use Perl::Standalone::TLS::DER;
+use Perl::Standalone::TLS::PKIX;
 
 my sub der ($hex) {
-    return Perl::Pure::TLS::DER->new(pack('H*', $hex));
+    return Perl::Standalone::TLS::DER->new(pack('H*', $hex));
 }
 
 my $reader = der('3003020107020109');
@@ -64,7 +64,7 @@ for my $case (
     ['a0053003820161a0053003820162', 'duplicate permitted set'],
 ) {
     my ($hex, $reason) = $case->@*;
-    ok !eval { Perl::Pure::TLS::PKIX::name_constraints(der($hex)); 1 }, "reject $reason";
+    ok !eval { Perl::Standalone::TLS::PKIX::name_constraints(der($hex)); 1 }, "reject $reason";
 }
 
 done_testing;

@@ -3,10 +3,10 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 
 use Test::More;
-use Perl::Pure::TLS;
-use Perl::Pure::TLS::Random ();
+use Perl::Standalone::TLS;
+use Perl::Standalone::TLS::Random ();
 
-my $bytes = \&Perl::Pure::TLS::Random::bytes;
+my $bytes = \&Perl::Standalone::TLS::Random::bytes;
 is $bytes->(0), '', 'empty input';
 for my $invalid (undef, '1.5', -1, 65537) {
     ok !eval { $bytes->($invalid); 1 }, 'reject invalid count';
@@ -27,7 +27,7 @@ if ($^O eq 'MSWin32') {
     ok $INC{'Win32/API.pm'}, 'uses Win32::API';
     local $ENV{SSL_CERT_FILE};
     delete $ENV{SSL_CERT_FILE};
-    my $ca = Perl::Pure::TLS->ca_file;
+    my $ca = Perl::Standalone::TLS->ca_file;
     is $ca, Mozilla::CA::SSL_ca_file(), 'Mozilla trust bundle by default';
     ok -s $ca, 'nonempty CA bundle';
 

@@ -2,11 +2,11 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::Record;
+package Perl::Standalone::TLS::Record;
 
 use experimental qw(bitwise);
-use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
-use Perl::Pure::TLS::KeySchedule qw(expand_label);
+use Perl::Standalone::TLS::CipherSuite qw(cipher_suite);
+use Perl::Standalone::TLS::KeySchedule qw(expand_label);
 
 # One direction, one traffic secret. Never share a sequence number
 # between directions or carry it across a change of keys.

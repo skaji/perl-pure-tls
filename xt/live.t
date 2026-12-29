@@ -4,9 +4,9 @@ use experimental qw(lexical_subs signatures);
 
 use Test::More;
 use HTTP::Tiny;
-use Perl::Pure::TLS;
+use Perl::Standalone::TLS;
 
-plan skip_all => 'Set PURE_TLS_LIVE=1 for public HTTPS requests' unless $ENV{PURE_TLS_LIVE};
+plan skip_all => 'Set STANDALONE_TLS_LIVE=1 for public HTTPS requests' unless $ENV{STANDALONE_TLS_LIVE};
 die "Put the HTTP::Tiny fork first in PERL5LIB" unless HTTP::Tiny->can('SSL_backend');
 
 local @INC = (sub {
@@ -14,16 +14,16 @@ local @INC = (sub {
     return;
 }, @INC);
 my $http = HTTP::Tiny->new(
-    SSL_backend => 'Perl::Pure::TLS',
+    SSL_backend => 'Perl::Standalone::TLS',
     proxy => undef, http_proxy => undef, https_proxy => undef,
     max_redirect => 0, verify_SSL => 1, timeout => 60,
 );
-ok scalar $http->can_ssl, 'Perl::Pure::TLS backend available';
-my $connect = Perl::Pure::TLS->can('connect');
+ok scalar $http->can_ssl, 'Perl::Standalone::TLS backend available';
+my $connect = Perl::Standalone::TLS->can('connect');
 my @verified;
 {
     no warnings 'redefine';
-    local *Perl::Pure::TLS::connect = sub ($class, %args) {
+    local *Perl::Standalone::TLS::connect = sub ($class, %args) {
         my $tls = $connect->($class, %args);
         diag "$args{hostname} negotiated " . $tls->cipher_suite;
         push @verified, [$args{hostname}, $tls->version];

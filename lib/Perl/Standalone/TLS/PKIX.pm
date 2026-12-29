@@ -2,7 +2,7 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-package Perl::Pure::TLS::PKIX;
+package Perl::Standalone::TLS::PKIX;
 
 use experimental qw(bitwise);
 use Socket qw(AF_INET AF_INET6 inet_pton);

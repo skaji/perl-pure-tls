@@ -12,7 +12,7 @@
       "url" : "http://search.cpan.org/perldoc?CPAN::Meta::Spec",
       "version" : 2
    },
-   "name" : "Perl-Pure-TLS",
+   "name" : "Perl-Standalone-TLS",
    "optional_features" : {
       "windows" : {
          "description" : "Native Windows entropy and default trust bundle from Strawberry Perl",
@@ -41,7 +41,7 @@
             "MIME::Base64" : "0",
             "Math::BigInt" : "0",
             "POSIX" : "0",
-            "Perl::Pure::Native" : "v0.0.1",
+            "Perl::Standalone::Native" : "v0.1.0",
             "Socket" : "0",
             "Time::HiRes" : "0",
             "Time::Local" : "0",
@@ -65,66 +65,66 @@
       }
    },
    "provides" : {
-      "Perl::Pure::TLS" : {
-         "file" : "lib/Perl/Pure/TLS.pm",
+      "Perl::Standalone::TLS" : {
+         "file" : "lib/Perl/Standalone/TLS.pm",
          "version" : "v0.0.1"
       },
-      "Perl::Pure::TLS::CipherSuite" : {
-         "file" : "lib/Perl/Pure/TLS/CipherSuite.pm"
+      "Perl::Standalone::TLS::CipherSuite" : {
+         "file" : "lib/Perl/Standalone/TLS/CipherSuite.pm"
       },
-      "Perl::Pure::TLS::Client" : {
-         "file" : "lib/Perl/Pure/TLS/Client.pm"
+      "Perl::Standalone::TLS::Client" : {
+         "file" : "lib/Perl/Standalone/TLS/Client.pm"
       },
-      "Perl::Pure::TLS::DER" : {
-         "file" : "lib/Perl/Pure/TLS/DER.pm"
+      "Perl::Standalone::TLS::DER" : {
+         "file" : "lib/Perl/Standalone/TLS/DER.pm"
       },
-      "Perl::Pure::TLS::Distrust" : {
-         "file" : "lib/Perl/Pure/TLS/Distrust.pm"
+      "Perl::Standalone::TLS::Distrust" : {
+         "file" : "lib/Perl/Standalone/TLS/Distrust.pm"
       },
-      "Perl::Pure::TLS::EC" : {
-         "file" : "lib/Perl/Pure/TLS/EC.pm"
+      "Perl::Standalone::TLS::EC" : {
+         "file" : "lib/Perl/Standalone/TLS/EC.pm"
       },
-      "Perl::Pure::TLS::HKDF" : {
-         "file" : "lib/Perl/Pure/TLS/HKDF.pm"
+      "Perl::Standalone::TLS::HKDF" : {
+         "file" : "lib/Perl/Standalone/TLS/HKDF.pm"
       },
-      "Perl::Pure::TLS::KeySchedule" : {
-         "file" : "lib/Perl/Pure/TLS/KeySchedule.pm"
+      "Perl::Standalone::TLS::KeySchedule" : {
+         "file" : "lib/Perl/Standalone/TLS/KeySchedule.pm"
       },
-      "Perl::Pure::TLS::Native" : {
-         "file" : "lib/Perl/Pure/TLS/Native.pm"
+      "Perl::Standalone::TLS::Native" : {
+         "file" : "lib/Perl/Standalone/TLS/Native.pm"
       },
-      "Perl::Pure::TLS::Native::Images" : {
-         "file" : "lib/Perl/Pure/TLS/Native/Images.pm"
+      "Perl::Standalone::TLS::Native::Images" : {
+         "file" : "lib/Perl/Standalone/TLS/Native/Images.pm"
       },
-      "Perl::Pure::TLS::PKIX" : {
-         "file" : "lib/Perl/Pure/TLS/PKIX.pm"
+      "Perl::Standalone::TLS::PKIX" : {
+         "file" : "lib/Perl/Standalone/TLS/PKIX.pm"
       },
-      "Perl::Pure::TLS::RSA" : {
-         "file" : "lib/Perl/Pure/TLS/RSA.pm"
+      "Perl::Standalone::TLS::RSA" : {
+         "file" : "lib/Perl/Standalone/TLS/RSA.pm"
       },
-      "Perl::Pure::TLS::Random" : {
-         "file" : "lib/Perl/Pure/TLS/Random.pm"
+      "Perl::Standalone::TLS::Random" : {
+         "file" : "lib/Perl/Standalone/TLS/Random.pm"
       },
-      "Perl::Pure::TLS::Record" : {
-         "file" : "lib/Perl/Pure/TLS/Record.pm"
+      "Perl::Standalone::TLS::Record" : {
+         "file" : "lib/Perl/Standalone/TLS/Record.pm"
       },
-      "Perl::Pure::TLS::Wire" : {
-         "file" : "lib/Perl/Pure/TLS/Wire.pm"
+      "Perl::Standalone::TLS::Wire" : {
+         "file" : "lib/Perl/Standalone/TLS/Wire.pm"
       },
-      "Perl::Pure::TLS::X509" : {
-         "file" : "lib/Perl/Pure/TLS/X509.pm"
+      "Perl::Standalone::TLS::X509" : {
+         "file" : "lib/Perl/Standalone/TLS/X509.pm"
       }
    },
    "release_status" : "testing",
    "resources" : {
       "bugtracker" : {
-         "web" : "https://github.com/skaji/perl-pure-tls/issues"
+         "web" : "https://github.com/skaji/perl-standalone-tls/issues"
       },
-      "homepage" : "https://github.com/skaji/perl-pure-tls",
+      "homepage" : "https://github.com/skaji/perl-standalone-tls",
       "repository" : {
          "type" : "git",
-         "url" : "https://github.com/skaji/perl-pure-tls.git",
-         "web" : "https://github.com/skaji/perl-pure-tls"
+         "url" : "https://github.com/skaji/perl-standalone-tls.git",
+         "web" : "https://github.com/skaji/perl-standalone-tls"
       }
    },
    "version" : "v0.0.1",
