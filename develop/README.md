@@ -10,6 +10,8 @@ tests below.
   design questions and features we chose to defer.
 * The [development log](history.md) records past decisions, measurements
   and test environments. Each entry describes the code at that milestone.
+* The [native acceleration proposal](native.md) covers single-file distribution,
+  the reusable Perl bridge and experiments with native cryptographic primitives.
 * The [agent workflow](agents.md) covers parallel implementation,
   independent tests and integration.
 
