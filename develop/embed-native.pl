@@ -8,7 +8,7 @@ use File::Temp ();
 die "Usage: $0 darwin-arm64 [linux-amd64 ...]\n" unless @ARGV;
 my @images;
 for my $target (@ARGV) {
-    die "Bad target $target\n" unless $target =~ /\A(?:linux|darwin)-(?:arm64|amd64)\z/;
+    die "Bad target $target\n" unless $target =~ /\A(?:(?:linux|darwin)-(?:arm64|amd64)|windows-amd64)\z/;
     my $file = "native-build/tls-$target";
     # Catch stale or unrelated libraries collected from other build hosts.
     # The build checks the actual exports. The CLI checks format and CPU.

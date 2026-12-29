@@ -4,7 +4,11 @@
 #include "crypto/chacha.h"
 #include "crypto/x25519.h"
 
+#ifdef _WIN32
+__declspec(dllexport)
+#else
 __attribute__((visibility("default")))
+#endif
 size_t pptls_transform(const unsigned char *in, size_t len, unsigned char *out, size_t capacity)
 {
     /* Reject undersized bridges during the startup self-test, before

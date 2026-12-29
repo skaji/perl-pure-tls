@@ -19,16 +19,20 @@ my $dir = File::Temp->newdir;
 my $script = "$dir/native-get.pl";
 copy('native-build/native-get.pl', $script) or die "Copy script: $!";
 
-# Run the required-native case without site or vendor modules. Keep the
-# guard outside the directory containing the standalone script.
+# Restrict Unix to core. Strawberry Perl supplies Win32::API for entropy.
+# Keep the guard outside the directory containing the standalone script.
 my $guard = File::Temp->newdir;
 open my $fh, '>', "$guard/CoreOnly.pm" or die "Create guard: $!";
 print {$fh} <<'GUARD';
 package CoreOnly;
 use Config ();
-@INC = @Config::Config{qw(archlibexp privlibexp)};
+@INC = @Config::Config{qw(archlibexp privlibexp)} unless $^O eq 'MSWin32';
 sub import {
     return unless $_[1];
+    if ($^O eq 'MSWin32') {
+        *Config::Config = { %Config::Config, archname => 'unsupported' };
+        return;
+    }
     require POSIX;
     my @fields = POSIX::uname();
     $fields[4] = 'unsupported';
@@ -44,7 +48,8 @@ my sub get ($mode, $url, $unsupported = 0) {
     my @args = ($mode ? ($mode) : (), defined($url) ? ('--peer', '127.0.0.1', $url) : '--check');
     # Send diagnostics to a file so they cannot block a large response.
     my $log = File::Temp->new;
-    local %ENV = (PATH => $dir, TMPDIR => $dir, SSL_CERT_FILE => $server->ca_file);
+    local %ENV = (PATH => $dir, TMPDIR => $dir, SSL_CERT_FILE => $server->ca_file,
+        $^O eq 'MSWin32' ? (SystemRoot => $ENV{SystemRoot}, TEMP => $dir, TMP => $dir) : ());
     chdir $dir or die "Enter script directory: $!";
     my $pid = open3(my $in, my $out, '>&' . fileno($log), $^X, @options, $script, @args);
     chdir $cwd or die "Restore working directory: $!";
@@ -71,7 +76,7 @@ for my $mode ('--native', '--pure', '') {
     my $backend = $mode eq '--pure' ? 'perl' : 'native';
     my ($status, $body, $log) = get($mode, $server->url . 'large');
     is $status, 0, "$name GET succeeds" or diag $log;
-    like $log, qr/^TLS records and X25519: $backend$/m, "$name enables $backend";
+    like $log, qr/^TLS records and X25519: $backend\r?$/m, "$name enables $backend";
     ok $body eq $expected, "$name returns only the 64 KiB binary body";
 }
 
@@ -90,13 +95,13 @@ is $server->requests, $before, 'no HTTP requests after failed verification';
 
 {
     my ($status, $body, $log) = get('--native', $server->url, 1);
-    ok $status && !($status & 127), 'required native mode fails on unsupported CPUs';
-    like $log, qr/Unsupported native CPU/, 'identify the startup failure';
+    ok $status && !($status & 127), 'required native mode fails on an unsupported target';
+    like $log, qr/Unsupported native (?:CPU|Perl ABI)/, 'identify the startup failure';
     is $body, '', 'no data on startup failure';
     is $server->requests, $before, 'required native mode does not silently retry';
     ($status, $body, $log) = get('', $server->url . 'large', 1);
-    is $status, 0, 'automatic mode works on unsupported CPUs' or diag $log;
-    like $log, qr/^TLS records and X25519: perl$/m, 'fall back to Perl at startup';
+    is $status, 0, 'automatic mode works on an unsupported target' or diag $log;
+    like $log, qr/^TLS records and X25519: perl\r?$/m, 'fall back to Perl at startup';
     ok $body eq $expected, 'fallback returns the same binary body';
 }
 

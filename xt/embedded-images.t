@@ -12,8 +12,8 @@ use lib 'lib';
 use Perl::Pure::TLS::Native::Images ();
 
 my $images = Perl::Pure::TLS::Native::Images::images();
-is_deeply [sort keys $images->%*], [qw(darwin-amd64 darwin-arm64 linux-amd64 linux-arm64)],
-    'the checked-in module covers all four targets';
+is_deeply [sort keys $images->%*], [qw(darwin-amd64 darwin-arm64 linux-amd64 linux-arm64 windows-amd64)],
+    'the checked-in module covers all five targets';
 
 for my $target (sort keys $images->%*) {
     my ($digest, $encoded) = $images->{$target}->@*;
