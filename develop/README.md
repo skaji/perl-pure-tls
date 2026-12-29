@@ -101,7 +101,9 @@ Neither tool is required by the AES-GCM module.
 perl -Ilib develop/bench-aesgcm.pl all 7
 perl -Ilib develop/bench-aesgcm.pl stages 7 4097
 perl -Ilib develop/bench-aesgcm.pl records 7
+perl -Ilib develop/bench-aesgcm.pl batches 7
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5
+perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5 sizes
 perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl download 9 --file
 /usr/bin/time -l perl -Ilib develop/bench-aesgcm.pl memory 4 16385
 perl -Ilib develop/check-aesgcm.pl random 1024
@@ -109,9 +111,12 @@ perl -Ilib develop/check-aesgcm.pl all
 ```
 
 * `raw` uses the byte-key API and works with the original library.
-  `stages` separates key expansion, the first and fourth authenticated
-  decryptions, AES counters and GHASH. The fourth large record includes
-  deferred table construction.
+  `stages` separates key expansion, AES counters and GHASH. It also
+  measures authenticated decryption on records 1, 4 and 9 to capture
+  setup costs at each table threshold.
+* `batches` compares one, two, four and (for 4 KiB) eight buffered
+  AES-128-GCM records. Each row times one complete batch, including
+  tag checks, using fixed test inputs and a warmed key.
 * `records` compares warmed contexts with ChaCha20-Poly1305. Omitting the
   byte count also exercises mixed lengths under one key. `all` includes
   these three modes. Timings are medians after one discarded sample.
@@ -120,7 +125,9 @@ perl -Ilib develop/check-aesgcm.pl all
   verified connection. Append `short`, `4` or `16` to select one case.
   The latter two download 10 MiB with 4 or 16 KiB server writes. The
   benchmark restricts the offer locally and checks the negotiated suite,
-  response and connection identity.
+  response and connection identity. Use `sizes` to compare AES-128-GCM
+  and ChaCha20-Poly1305 for 1, 16 and 100 KiB, then 1 and 10 MiB. The
+  server writes at most 4 KiB at a time in this mode.
 * `download` limits the comparison to AES-128-GCM on both backends and
   defaults to the two 10 MiB responses. Use the same HTTP::Tiny fork,
   Go fixture and Perl interpreter for all runs. Each ratio is elapsed

@@ -20,16 +20,19 @@ my $experiment = $mode eq 'ktls' ? 'Perl::Pure::TLS::KTLS'
 my $workers = $mode eq 'workers' ? shift // 8 : undef;
 my $download = $mode eq 'download' || defined $experiment;
 die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
-  . "       $0 https [runs] [short|4|16]\n"
+  . "       $0 batches [runs]\n"
+  . "       $0 https [runs] [short|4|16|sizes]\n"
   . "       $0 download|ktls [runs] [short|4|16] [--file]\n"
   . "       $0 workers [runs] [both|4|16] [workers] [--file]\n"
   . "       Use --fixture PATH for a prebuilt HTTPS server.\n"
   . "       $0 memory [contexts] [bytes]\n"
-    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|https|download|ktls|workers|memory)\z/
+    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|batches|https|download|ktls|workers|memory)\z/
+        && ($mode ne 'batches' || !defined $size)
         && (!$mirror || ($download && ($size // '') ne 'short'))
         && (!defined($fixture) || $download || $mode eq 'https')
         && $runs =~ /\A(?:0|[1-9][0-9]*)\z/ && ($runs || $mode eq 'memory')
         && (!defined($size) || ($mode eq 'workers' ? $size =~ /\A(?:both|4|16)\z/
+            : $mode eq 'https' && $size eq 'sizes' ? 1
             : $mode eq 'https' || $download ? $size =~ /\A(?:short|4|16)\z/
             : $size =~ /\A[1-9][0-9]*\z/ && $size <= 16624));
 
@@ -66,7 +69,19 @@ my sub https () {
     my $server = Loopback->start($fixture);
     my $url = $server->url;
     my $peer = {peer => '127.0.0.1'};
-    my $body = pack('C*', 0 .. 255) x 40960;
+    my @cases = (
+        ['short', '', 0],
+        ['10 MiB / 4 KiB', '10m', 10240],
+        ['10 MiB / 16 KiB', '10m-16k', 10240],
+    );
+    if (($size // '') eq 'sizes') {
+        @cases = (['1 KiB', '1k', 1], ['16 KiB', '16k', 16], ['100 KiB', '100k', 100],
+            ['1 MiB', '1m', 1024], $cases[1]);
+    } elsif (defined $size) {
+        @cases = ($cases[$size eq 'short' ? 0 : $size eq '4' ? 1 : 2]);
+    } elsif ($download) {
+        shift @cases;
+    }
     my ($dir, $file);
     if ($mirror) {
         require File::Temp;
@@ -96,11 +111,12 @@ my sub https () {
                 proxy => undef, http_proxy => undef, https_proxy => undef, timeout => 120,
             );
         };
-        for my $write (defined($size) ? ($size) : $download ? (4, 16) : qw(short 4 16)) {
-            my $short = $write eq 'short';
-            my $target = $url . ($short ? '' : $write eq '4' ? '10m' : '10m-16k');
-            my $label = $short ? 'short' : "10 MiB / $write KiB";
-            my $bytes = $short ? 0 : length($body);
+        for my $response (@cases) {
+            my ($label, $path, $kib) = @$response;
+            my $short = !$kib;
+            my $target = $url . $path;
+            my $body = pack('C*', 0 .. 255) x ($kib * 4);
+            my $bytes = length $body;
             my $http = $client->();
             # mirror modifies the options hash and can issue conditional
             # requests for an existing destination. Use a fresh one each time.
@@ -135,10 +151,10 @@ my sub https () {
             die "Connection changed" unless $last->{success} && $last->{content} eq $first->{content};
             if ($download) {
                 if ($backend eq 'Perl::Pure::TLS') {
-                    $times{$write} = [$new, $reuse];
+                    $times{$path} = [$new, $reuse];
                 } else {
                     printf "Time ratio to IO::Socket::SSL ($label)  new %.2fx  reuse %.2fx\n",
-                        $times{$write}[0] / $new, $times{$write}[1] / $reuse;
+                        $times{$path}[0] / $new, $times{$path}[1] / $reuse;
                 }
             }
         }
@@ -191,6 +207,34 @@ if ($mode eq 'https' || $download) {
     exit;
 }
 
+if ($mode eq 'batches') {
+    require Perl::Pure::TLS::Record;
+    for my $length (4096, 16384) {
+        my $secret = 's' x 32;
+        my $writer = Perl::Pure::TLS::Record->new($secret);
+        my @plain = map { chr($_) x $length } 1 .. 8;
+        my @wire = map { $writer->seal(23, $_) } @plain;
+        for my $count (1, 2, 4, 8) {
+            next if $count == 8 && $length > 4096;
+            my $reader = Perl::Pure::TLS::Record->new($secret);
+            my $wire = join '', @wire[0 .. $count - 1];
+            my $expected = join '', @plain[0 .. $count - 1];
+            my $work = sub {
+                # Replay the same fixed benchmark input under a warmed key.
+                $reader->{seq} = 0;
+                return ($reader->open(substr($wire, 0, 5), substr($wire, 5)))[1] if $count == 1;
+                my ($used, $data) = $reader->_open_batch($wire, $length + 17);
+                die "Incomplete batch" unless $used && $used == length $wire;
+                return $data;
+            };
+            $work->() for 1 .. 9;
+            measure("$count x $length bytes", length($expected), 32 / $count, $work,
+                sub ($data) { die "Wrong batch plaintext" unless $data eq $expected });
+        }
+    }
+    exit;
+}
+
 my $key = pack 'C*', 0 .. 15;
 my $cha_key = pack 'C*', 0 .. 31;
 my @sizes = defined($size) ? ($size) : (65, 1025, 4097, 16385);
@@ -216,14 +260,17 @@ for my $len (@sizes) {
     }
     my $ctx = $class->new($key);
     my $count = $len <= 4097 ? 32 : 8;
+    $ctx->open($nonce, $aad, $sealed) for 1 .. 9;
     if ($stages) {
         measure('AES first open', $len, 1, sub { $class->new($key)->open($nonce, $aad, $sealed) }, $check_plain);
-        # The fourth sufficiently large record builds the GHASH masks.
-        my $fresh;
-        measure('AES fourth open', $len, 1, sub { $fresh->open($nonce, $aad, $sealed) }, $check_plain, sub {
-            $fresh = $class->new($key);
-            $fresh->open($nonce, $aad, $sealed) for 1 .. 3;
-        });
+        # Measure the two deferred GHASH setup thresholds separately.
+        for my $at (4, 9) {
+            my $fresh;
+            measure("AES open #$at", $len, 1, sub { $fresh->open($nonce, $aad, $sealed) }, $check_plain, sub {
+                $fresh = $class->new($key);
+                $fresh->open($nonce, $aad, $sealed) for 1 .. $at - 1;
+            });
+        }
         my $ciphertext = substr($sealed, 0, -16);
         my ($mask) = $ctx->_material($nonce, $len);
         my $hash = substr($sealed, -16) ^. $mask;
