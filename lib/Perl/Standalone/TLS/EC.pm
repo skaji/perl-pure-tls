@@ -7,6 +7,7 @@ package Perl::Standalone::TLS::EC;
 use Digest::SHA qw(sha256 sha384);
 use POSIX qw(floor);
 use Perl::Standalone::TLS::DER;
+use Perl::Standalone::TLS::Native ();
 use Perl::Standalone::TLS::Random ();
 
 # Field elements have little-endian 16-bit limbs. Points use homogeneous
@@ -192,7 +193,7 @@ sub public_key ($curve, $encoded) {
     my ($x, $y) = (limbs($u), limbs($v));
     my $rhs = add(subtract(mul(mul($x, $x), $x), triple($x)), $c->{b});
     die "EC public key is not on the curve\n" unless encode(mul($y, $y)) eq encode($rhs);
-    return bless { curve => $curve, point => [$x, $y, [$c->{one}->@*]] }, __PACKAGE__;
+    return bless { curve => $curve, encoded => $encoded, point => [$x, $y, [$c->{one}->@*]] }, __PACKAGE__;
 }
 
 # P-256 ECDHE. Always evaluate both candidates for every scalar bit.
@@ -235,35 +236,20 @@ sub shared_secret ($secret, $peer) {
     return $x;
 }
 
-# ECDSA only operates on public data here. Use core Math::BigInt for
-# the two scalar coefficients modulo n, independently of the field p.
-my sub integer ($bytes) {
-    return Math::BigInt->from_hex('0x' . unpack('H*', $bytes));
-}
-
-my sub scalar_bytes ($v, $length) {
-    my $hex = substr($v->as_hex, 2);
-    return pack 'H*', ('0' x (2 * $length - length($hex))) . $hex;
-}
-
+# Convert canonical positive DER integers to fixed-width unsigned bytes.
 my sub signature_integer ($der, $size, $order) {
-    my $n = integer($der->unsigned($size + 1));
-    die "ECDSA signature integer out of range\n" if $n->is_zero || $n->bcmp($order) >= 0;
-    return $n;
+    my $n = $der->unsigned($size + 1);
+    die "ECDSA signature integer out of range\n"
+        if $n eq "\0" || length($n) > $size || (length($n) == $size && $n ge $order);
+    return ("\0" x ($size - length($n))) . $n;
 }
 
 sub verify ($key, $hash, $message, $signature) {
     die "Expected an EC public key\n" unless ref($key) eq __PACKAGE__;
     check_bytes($hash, $message, $signature);
-    # Honor the exact integer operations even if the caller sets global
-    # rounding for Math::BigInt elsewhere in the application.
-    require Math::BigInt;
-    no warnings "once";
-    local $Math::BigInt::accuracy;
-    local $Math::BigInt::precision;
     my $c = $curve{$key->{curve}};
     my $size = $c->{size};
-    my $order = integer($c->{n});
+    my $order = $c->{n};
     die "Oversized ECDSA signature\n" if length($signature) > 8 + 2 * $size;
     my $der = Perl::Standalone::TLS::DER->new($signature);
     my $seq = $der->sequence;
@@ -272,31 +258,12 @@ sub verify ($key, $hash, $message, $signature) {
     my $s = signature_integer($seq, $size, $order);
     $seq->end;
 
-    # FIPS 186-5 section 6.4.2. Keep the leftmost order bits of a
-    # longer hash, and use the entire hash when it is shorter.
     my $digest = $hash eq 'sha256' ? sha256($message)
                : $hash eq 'sha384' ? sha384($message)
                : die "Unsupported ECDSA hash\n";
-    my $z = integer(substr($digest, 0, $size));
-    my $w = $s->bmodinv($order);
-    die "Invalid ECDSA inverse\n" if $w->is_nan;
-    my $u = scalar_bytes($z->bmul($w)->bmod($order), $size);
-    my $v = scalar_bytes($r->copy->bmul($w)->bmod($order), $size);
-
-    # Simultaneously multiply the generator by u and the public key by v.
-    my $g = $c->{generator};
-    my $q = $key->{point};
-    my @points = ($c->{infinity}, $g, $q, point_add($c, $g, $q));
-    my $sum = $c->{infinity};
-    for my $i (0 .. 8 * $size - 1) {
-        $sum = point_add($c, $sum, $sum);
-        my $index = vec($u, $i ^ 7, 1) + 2 * vec($v, $i ^ 7, 1);
-        $sum = point_add($c, $sum, $points[$index]) if $index;
-    }
-    my ($x) = affine($c, $sum);
-    my $cmp = integer($x)->bmod($order)->bcmp($r);
-    die "Invalid ECDSA signature\n" unless defined($cmp) && $cmp == 0;
-    return 1;
+    return Perl::Standalone::TLS::Native->instance->ecdsa_verify(
+        $key->{encoded}, $r . $s, $digest,
+    );
 }
 
 1;

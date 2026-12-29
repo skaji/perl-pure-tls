@@ -83,6 +83,18 @@ sub x25519 ($self, $private, $peer) {
     return $secret;
 }
 
+sub ecdsa_verify ($self, $point, $signature, $digest) {
+    for ($point, $signature, $digest) {
+        die "ECDSA requires byte strings" if !defined || ref || utf8::is_utf8($_);
+    }
+    my $op = length($point) == 65 ? 11 : length($point) == 97 ? 12 : die "Invalid EC point size";
+    die "Invalid ECDSA signature size" unless length($signature) == length($point) - 1;
+    die "Invalid ECDSA digest size" unless length($digest) == 32 || length($digest) == 48;
+    my $result = $self->{invoke}->(chr($op) . $point . $signature . $digest);
+    die "Invalid ECDSA signature\n" unless defined($result) && $result eq "\x01";
+    return 1;
+}
+
 sub self_test ($self) {
     # RFC 8448 section 3, client close_notify, and the first two
     # alternative-suite records from t/record.t (Node.js).

@@ -3,6 +3,7 @@
 #include "crypto/aead.h"
 #include "crypto/chacha.h"
 #include "crypto/x25519.h"
+#include "crypto/verify.h"
 
 #ifdef _WIN32
 __declspec(dllexport)
@@ -22,6 +23,11 @@ size_t pptls_transform(const unsigned char *in, size_t len, unsigned char *out, 
     }
     if (op == 9 || op == 10)
         return native_chacha(in, len, out, capacity, op == 10);
+    if (op == 11 || op == 12) {
+        if (!native_ecdsa(in, len, op == 12)) return SIZE_MAX;
+        out[0] = 1;
+        return 1;
+    }
     /* AES-GCM flags: hardware allowed, 256-bit key, seal. */
     if (op > 7) return SIZE_MAX;
     return native_aesgcm(in, len, out, capacity,

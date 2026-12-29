@@ -280,5 +280,6 @@ void br_poly1305_ctmulq_run(const void *key, const void *iv,
 
 #define memcpy br_copy
 #define memset br_fill
+#include "verify.h"
 
 #endif
