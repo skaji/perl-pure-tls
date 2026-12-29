@@ -12,13 +12,10 @@ use Perl::Pure::TLS::KeySchedule qw(expand_label);
 # between directions or carry it across a change of keys.
 sub new ($class, $secret, $suite = cipher_suite(0x1301)) {
     die "Wrong TLS traffic secret length" unless 8 * length($secret) == $suite->{bits};
-    # KeyUpdate replaces this object, including the direction's
-    # expanded keys and any lazily built authentication tables.
-    my $key = expand_label($secret, 'key', '', $suite->{key_size});
     return bless {
         suite  => $suite,
         secret => $secret,
-        key    => $suite->{prepare} ? $suite->{prepare}->($key) : $key,
+        key    => expand_label($secret, 'key', '', $suite->{key_size}),
         iv     => expand_label($secret, 'iv', '', 12),
         seq    => 0,
         high   => 0,
@@ -66,39 +63,6 @@ sub open ($self, $header, $ciphertext) {
     my $type = ord chop $inner;
     die "Invalid inner TLS content type" unless $type == 21 || $type == 22 || $type == 23;
     return ($type, $inner);
-}
-
-# Only commit a run of complete, unpadded application records. A control
-# record may change the key for everything that follows. Stop at that
-# point and let the ordinary record parser replay the run in order.
-sub _open_batch ($self, $wire, $size) {
-    return if utf8::is_utf8($wire);
-    my $suite = $self->{suite};
-    return unless $suite->{open_batch} && $self->{high} <= 0xffffffff;
-    my $limit = $suite->{batch_limit}->($size) or return;
-    my $stride = $size + 5;
-    my $header = pack('Cnn', 23, 0x0303, $size);
-    return unless substr($wire, 0, 5) eq $header;
-
-    # Double only while all new records are complete and match.
-    # Leave sequence carries between words to the single-record path.
-    my $count = 1;
-    while ($count * 2 <= $limit && length($wire) >= 2 * $count * $stride
-        && $self->{seq} <= 0xffffffff - 2 * $count) {
-        last if grep { substr($wire, $_ * $stride, 5) ne $header } $count .. 2 * $count - 1;
-        $count *= 2;
-    }
-    return if $count == 1;
-    my $nonce = $self->{iv} ^. pack('x4NN', $self->{high}, $self->{seq});
-    my $open = $suite->{open_batch}->($self->{key}, $nonce, $self->{seq}, $count, $size);
-    my $body = '';
-    for my $j (0 .. $count - 1) {
-        my $inner = $open->($j, $header, substr($wire, $j * $stride + 5, $size));
-        return unless chop($inner) eq "\x17";
-        $body .= $inner;
-    }
-    $self->{seq} += $count;
-    return ($count * $stride, $body);
 }
 
 1;

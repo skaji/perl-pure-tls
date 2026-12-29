@@ -5,12 +5,12 @@ use experimental qw(lexical_subs signatures);
 use Test::More;
 use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
 use Perl::Pure::TLS::Record;
-use Perl::Pure::TLS::X25519 ();
+use Perl::Pure::TLS::Native ();
 use lib 't/lib';
 use Trace;
 
 my %v = Trace::load();
-is Perl::Pure::TLS::X25519::shared_secret(@v{qw(private peer)}), $v{shared}, 'RFC 8448 shared secret';
+is(Perl::Pure::TLS::Native->instance->x25519(@v{qw(private peer)}), $v{shared}, 'RFC 8448 shared secret');
 
 my sub decode ($reader, $wire) {
     return [$reader->open(substr($wire, 0, 5), substr($wire, 5))];

@@ -14,7 +14,7 @@ die "Usage: $0 [auto|require|reject] [chacha]\n"
     unless !@ARGV && ($chacha eq '' || $chacha eq 'chacha') && $rekey =~ /\A(?:auto|require|reject)\z/;
 die "Unsupported kTLS ABI\n" unless Perl::Pure::TLS::KTLS::supported();
 
-# Supply matching application secrets to a normal Perl sender and a
+# Supply matching application secrets to a native TLS sender and a
 # kernel receiver. Exercise the socket wrapper, including failure state.
 my sub pair ($id = 0x1301) {
     my $listener = IO::Socket::INET->new(
@@ -56,13 +56,13 @@ my sub failure ($tls, $why, $name) {
 
 for my $id (0x1301, 0x1302, $chacha ? (0x1303) : ()) {
     my ($tls, $sender, $tx) = pair($id);
-    # Complete a header split across the handshake boundary in Perl.
+    # Complete a header split across the handshake boundary in user space.
     # The next record has a non-zero sequence number when kTLS starts.
     my $prefix = $sender->seal(23, 'prefix');
     $tls->{client}->feed(substr($prefix, 0, 3, ''));
     send_wire($tx, $prefix . $sender->seal(22, "\4\0\0") . $sender->seal(22, "\1t")
         . $sender->seal(23, "test\0") . $sender->seal(21, "\1\0"));
-    is $tls->read(6), 'prefix', 'finish outstanding ciphertext in Perl';
+    is $tls->read(6), 'prefix', 'finish outstanding ciphertext before handoff';
     is $tls->read(2), 'te', 'partial read after handoff';
     ok $tls->{ktls}, "kTLS active for $sender->{suite}{name}";
     is $tls->pending, 3, 'pending application data';
@@ -86,14 +86,15 @@ for my $id (0x1301, 0x1302, $chacha ? (0x1303) : ()) {
     my $header = pack('Cnn', 23, 0x0303, 18);
     for my $index (0, 1) {
         my $iv = $sender->{iv} ^. pack('x4NN', $hi + $index, $index ? 0 : $lo);
-        send_wire($tx, $header . $sender->{key}->seal($iv, $header, "$index\x17"));
+        send_wire($tx, $header . $sender->{suite}{seal}->($sender->{key}, $iv, $header, "$index\x17"));
         is $tls->read(1), "$index", '64-bit sequence and carry';
     }
 }
 {
     my ($tls, $sender, $tx) = pair();
     my $header = pack('Cnn', 23, 0x0303, 25);
-    send_wire($tx, $header . $sender->{key}->seal($sender->{iv}, $header, "abc\x17" . ("\0" x 5)));
+    send_wire($tx, $header . $sender->{suite}{seal}->(
+        $sender->{key}, $sender->{iv}, $header, "abc\x17" . ("\0" x 5)));
     is $tls->read(10), 'abc', 'remove padding and preserve the application type';
 }
 {

@@ -7,15 +7,13 @@ use HTTP::Tiny;
 use Perl::Pure::TLS;
 use Perl::Pure::TLS::Native;
 
-my ($native, $pure, $peer, $check);
-die "Usage: $0 [--native | --pure] [--peer IP] [--check | https://host/path]\n"
-    unless GetOptions('native' => \$native, 'pure' => \$pure, 'peer=s' => \$peer, 'check' => \$check)
-        && !($native && $pure) && ($check ? !@ARGV : @ARGV == 1 && $ARGV[0] =~ m{\Ahttps://}i);
+my ($peer, $check);
+die "Usage: $0 [--peer IP] [--check | https://host/path]\n"
+    unless GetOptions('peer=s' => \$peer, 'check' => \$check)
+        && ($check ? !@ARGV : @ARGV == 1 && $ARGV[0] =~ m{\Ahttps://}i);
 die "Load the HTTP::Tiny fork first\n" unless HTTP::Tiny->can('SSL_backend');
-Perl::Pure::TLS::Native->disable if $pure;
-Perl::Pure::TLS::Native->enable if $native;
-my $active = Perl::Pure::TLS::Native::for_connection();
-say STDERR 'TLS records and X25519: ' . ($active ? 'native' : 'perl');
+Perl::Pure::TLS::Native->instance;
+say STDERR 'TLS records and X25519: native';
 exit if $check;
 
 my $http = HTTP::Tiny->new(

@@ -2,55 +2,51 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
-use experimental qw(bitwise);
 use Config;
 use Getopt::Long qw(GetOptions);
 use Time::HiRes qw(time);
 use Perl::Pure::TLS::CipherSuite qw(cipher_suite);
+use Perl::Pure::TLS::Native ();
 
-# Run from the checkout root. The raw and https modes also work with
-# pre-optimization modules on the library path.
-my ($mirror, $fixture, $native, $no_reference);
-GetOptions('file' => \$mirror, 'fixture=s' => \$fixture, 'native' => \$native,
-    'no-reference' => \$no_reference) or die "Invalid benchmark options\n";
-my $mode = shift // 'all';
+my ($mirror, $fixture, $no_reference);
+GetOptions('file' => \$mirror, 'fixture=s' => \$fixture, 'no-reference' => \$no_reference)
+    or die "Invalid benchmark options\n";
+my $mode = shift // 'records';
 my $runs = shift // 5;
 my $size = shift;
 my $experiment = $mode eq 'ktls' ? 'Perl::Pure::TLS::KTLS'
                : $mode eq 'workers' ? 'Perl::Pure::TLS::Parallel' : undef;
 my $workers = $mode eq 'workers' ? shift // 8 : undef;
 my $download = $mode eq 'download' || defined $experiment;
-die "Usage: $0 [all|raw|records|stages] [runs] [bytes]\n"
-  . "       $0 batches [runs]\n"
+die "Usage: $0 records [runs] [bytes]\n"
   . "       $0 https [runs] [short|4|16|sizes]\n"
   . "       $0 download|ktls [runs] [short|4|16] [--file]\n"
-  . "       Add --native to records or download to require native acceleration.\n"
-  . "       Add --no-reference to download to omit IO::Socket::SSL.\n"
   . "       $0 workers [runs] [both|4|16] [workers] [--file]\n"
-  . "       Use --fixture PATH for a prebuilt HTTPS server.\n"
-  . "       $0 memory [contexts] [bytes]\n"
-    unless !@ARGV && $mode =~ /\A(?:all|raw|records|stages|batches|https|download|ktls|workers|memory)\z/
-        && ($mode ne 'batches' || !defined $size)
-        && (!$no_reference || $mode eq 'download')
-        && (!$native || $mode eq 'download' || $mode eq 'records')
+  . "       Add --fixture PATH to use a prebuilt HTTPS server.\n"
+  . "       Add --no-reference to omit IO::Socket::SSL.\n"
+    unless !@ARGV && $runs =~ /\A[1-9][0-9]*\z/
+        && ($mode eq 'records' || $mode eq 'https' || $download)
+        && ($mode ne 'records' || !($no_reference || defined $fixture))
         && (!$mirror || ($download && ($size // '') ne 'short'))
-        && (!defined($fixture) || $download || $mode eq 'https')
-        && $runs =~ /\A(?:0|[1-9][0-9]*)\z/ && ($runs || $mode eq 'memory')
         && (!defined($size) || ($mode eq 'workers' ? $size =~ /\A(?:both|4|16)\z/
-            : $mode eq 'https' && $size eq 'sizes' ? 1
-            : $mode eq 'https' || $download ? $size =~ /\A(?:short|4|16)\z/
-            : $size =~ /\A[1-9][0-9]*\z/ && $size <= ($native ? 16385 : 16624)));
+            : $mode eq 'https' ? $size =~ /\A(?:short|4|16|sizes)\z/
+            : $download ? $size =~ /\A(?:short|4|16)\z/
+            : $size =~ /\A[1-9][0-9]*\z/ && $size <= 16385));
 
 undef $size if $mode eq 'workers' && ($size // '') eq 'both';
+my @suites = (0x1301, 0x1302, 0x1303);
 $| = 1;
 say "Perl $^V ($Config{archname}, IV $Config{ivsize} bytes)";
+say "Median of $runs samples";
+my $start = time;
+Perl::Pure::TLS::Native->instance;
+printf "Native TLS initialization and self-tests took %.2f ms\n", (time - $start) * 1000;
 
 # Each row reports a median per operation, discarding a full warm-up
 # sample. Check the last result of each batch outside the timed section.
-my sub measure ($name, $bytes, $count, $work, $check, $prepare = undef) {
+my sub measure ($name, $bytes, $count, $work, $check) {
     my @times;
     for my $run (0 .. $runs) {
-        $prepare->() if $prepare;
         my $result;
         my $start = time;
         $result = $work->() for 1 .. $count;
@@ -97,8 +93,7 @@ my sub https () {
     }
     my %times;
     for my $case (
-        ['Perl::Pure::TLS', 0x1301],
-        $download ? () : (['Perl::Pure::TLS', 0x1303]),
+        (map { ['Perl::Pure::TLS', $_] } $download ? (0x1301) : @suites),
         $no_reference ? () : (['IO::Socket::SSL', 0x1301]),
     ) {
         my ($backend, $id) = $case->@*;
@@ -117,7 +112,7 @@ my sub https () {
             );
         };
         for my $response (@cases) {
-            my ($label, $path, $kib) = @$response;
+            my ($label, $path, $kib) = $response->@*;
             my $short = !$kib;
             my $target = $url . $path;
             my $body = pack('C*', 0 .. 255) x ($kib * 4);
@@ -166,37 +161,6 @@ my sub https () {
     }
 }
 
-my $aes = cipher_suite(0x1301);
-my $cha = cipher_suite(0x1303);
-my $class = 'Perl::Pure::TLS::AESGCM';
-
-if ($mode eq 'memory') {
-    # Compare peak RSS with zero contexts using /usr/bin/time -l (macOS)
-    # or -v (Linux). Each traffic direction has its own key and context.
-    $size //= 16385;
-    my @live;
-    for my $i (1 .. $runs) {
-        my $ctx = $class->new(pack('x12N', $i));
-        my $aad = pack('Cnn', 23, 0x0303, $size + 16);
-        $ctx->seal(pack('x8N', $_), $aad, "\0" x $size) for 1 .. 16;
-        push @live, $ctx;
-    }
-    say scalar(@live) . " live contexts at $size bytes";
-    exit;
-}
-
-say "Median of $runs samples";
-if ($native) {
-    my $start = time;
-    require Perl::Pure::TLS::Native;
-    Perl::Pure::TLS::Native->enable;
-    printf "Native TLS records and X25519 enabled in %.2f ms\n", (time - $start) * 1000;
-    # Select the suites after initialization, as a real connection would.
-    ($aes, $cha) = map { cipher_suite($_) } 0x1301, 0x1303;
-} elsif (Perl::Pure::TLS::Native->can('disable')) {
-    # Also support earlier checkouts without automatic acceleration.
-    Perl::Pure::TLS::Native->disable;
-}
 if ($experiment) {
     # Keep the checkout-only backend local to this benchmark. HTTP::Tiny
     # continues to handle trust, deadlines and connection reuse as usual.
@@ -223,106 +187,30 @@ if ($mode eq 'https' || $download) {
     exit;
 }
 
-if ($mode eq 'batches') {
-    require Perl::Pure::TLS::Record;
-    for my $length (4096, 16384) {
-        my $secret = 's' x 32;
-        my $writer = Perl::Pure::TLS::Record->new($secret);
-        my @plain = map { chr($_) x $length } 1 .. 8;
-        my @wire = map { $writer->seal(23, $_) } @plain;
-        for my $count (1, 2, 4, 8) {
-            next if $count == 8 && $length > 4096;
-            my $reader = Perl::Pure::TLS::Record->new($secret);
-            my $wire = join '', @wire[0 .. $count - 1];
-            my $expected = join '', @plain[0 .. $count - 1];
-            my $work = sub {
-                # Replay the same fixed benchmark input under a warmed key.
-                $reader->{seq} = 0;
-                return ($reader->open(substr($wire, 0, 5), substr($wire, 5)))[1] if $count == 1;
-                my ($used, $data) = $reader->_open_batch($wire, $length + 17);
-                die "Incomplete batch" unless $used && $used == length $wire;
-                return $data;
-            };
-            $work->() for 1 .. 9;
-            measure("$count x $length bytes", length($expected), 32 / $count, $work,
-                sub ($data) { die "Wrong batch plaintext" unless $data eq $expected });
-        }
-    }
-    exit;
-}
-
-my $key = pack 'C*', 0 .. 15;
-my $cha_key = pack 'C*', 0 .. 31;
+# Use fixed synthetic vectors, including the inner application content type.
+# Check each timed seal by opening its result outside the timed section.
 my @sizes = defined($size) ? ($size) : (65, 1025, 4097, 16385);
-my $stages = $mode eq 'all' || $mode eq 'stages';
-if ($stages) {
-    measure('AES new', 0, 16, sub { $class->new($key) }, sub ($ctx) { die unless $ctx->isa($class) });
-}
-
-# Repeat fixed synthetic vectors. The all-zero plaintext exposes the
-# keystream directly so we can check the two stages against a whole record.
-for my $len (@sizes) {
-    say "$len bytes";
-    my $plain = "\0" x $len;
-    my $nonce = pack 'x8N', $len;
-    my $aad = pack 'Cnn', 23, 0x0303, $len + 16;
-    my $sealed = $aes->{seal}->($key, $nonce, $aad, $plain);
-    my $check_plain = sub ($result) { die "Wrong plaintext" unless $result eq $plain };
-    my $check_sealed = sub ($result) { die "Wrong ciphertext or tag" unless $result eq $sealed };
-    if ($mode eq 'raw' || $mode eq 'all') {
-        measure('AES raw seal', $len, 4, sub { $aes->{seal}->($key, $nonce, $aad, $plain) }, $check_sealed);
-        measure('AES raw open', $len, 4, sub { $aes->{open}->($key, $nonce, $aad, $sealed) }, $check_plain);
-        next if $mode eq 'raw';
+for my $id (@suites) {
+    my $suite = cipher_suite($id);
+    say $suite->{name};
+    my $key = pack 'C*', 0 .. $suite->{key_size} - 1;
+    my ($seal, $open) = $suite->@{qw(seal open)};
+    my @records;
+    my $mixed = '';
+    for my $len (@sizes) {
+        my $plain = chr(@records + 1) x ($len - 1) . "\x17";
+        my $nonce = pack 'x8N', $len;
+        my $aad = pack 'Cnn', 23, 0x0303, $len + 16;
+        my $sealed = $seal->($key, $nonce, $aad, $plain);
+        my $check = sub ($result) { die "Wrong plaintext" unless $result eq $plain };
+        measure("seal $len bytes", $len, 512, sub { $seal->($key, $nonce, $aad, $plain) },
+            sub ($result) { $check->($open->($key, $nonce, $aad, $result)) });
+        measure("open $len bytes", $len, 512, sub { $open->($key, $nonce, $aad, $sealed) }, $check);
+        push @records, [$nonce, $aad, $sealed];
+        $mixed .= $plain;
     }
-    my $ctx = $aes->{prepare} ? $aes->{prepare}->($key) : $key;
-    my $count = $native ? 512 : $len <= 4097 ? 32 : 8;
-    $aes->{open}->($ctx, $nonce, $aad, $sealed) for 1 .. 9;
-    if ($stages) {
-        measure('AES first open', $len, 1, sub { $class->new($key)->open($nonce, $aad, $sealed) }, $check_plain);
-        # Measure the two deferred GHASH setup thresholds separately.
-        for my $at (4, 9) {
-            my $fresh;
-            measure("AES open #$at", $len, 1, sub { $fresh->open($nonce, $aad, $sealed) }, $check_plain, sub {
-                $fresh = $class->new($key);
-                $fresh->open($nonce, $aad, $sealed) for 1 .. $at - 1;
-            });
-        }
-        my $ciphertext = substr($sealed, 0, -16);
-        my ($mask) = $ctx->_material($nonce, $len);
-        my $hash = substr($sealed, -16) ^. $mask;
-        measure('AES counters', $len, $count, sub {
-            my ($tag_mask, $stream) = $ctx->_material($nonce, $len);
-            return $stream;
-        }, sub ($result) { die "Wrong keystream" unless $result eq $ciphertext });
-        measure('AES GHASH', $len, $count, sub { $ctx->_ghash($aad, $ciphertext) },
-            sub ($result) { die "Wrong GHASH" unless $result eq $hash });
-    }
-    if ($mode eq 'records' || $mode eq 'all') {
-        my $other = $cha->{seal}->($cha_key, $nonce, $aad, $plain);
-        measure('AES warm seal', $len, $count, sub { $aes->{seal}->($ctx, $nonce, $aad, $plain) }, $check_sealed);
-        measure('AES warm open', $len, $count, sub { $aes->{open}->($ctx, $nonce, $aad, $sealed) }, $check_plain);
-        measure('ChaCha20-Poly1305', $len, $count,
-            sub { $cha->{open}->($cha_key, $nonce, $aad, $other) }, $check_plain);
-    }
-}
-
-# Mix sizes under one key so shorter records also use the suffix of
-# the largest GHASH table. Each operation opens the entire sequence.
-if (!defined($size) && ($mode eq 'records' || $mode eq 'all')) {
-    my $total = 0;
-    $total += $_ for @sizes;
-    say "Mixed lengths (@sizes bytes)";
-    for my $case ([$aes, $key], [$cha, $cha_key]) {
-        my ($suite, $raw) = $case->@*;
-        my $ctx = $suite->{prepare} ? $suite->{prepare}->($raw) : $raw;
-        my @records;
-        for my $len (@sizes) {
-            my $nonce = pack 'x8N', $len;
-            my $aad = pack 'Cnn', 23, 0x0303, $len + 16;
-            push @records, [$nonce, $aad, $suite->{seal}->($raw, $nonce, $aad, "\0" x $len)];
-        }
-        measure($suite == $aes ? 'AES mixed open' : 'ChaCha mixed open', $total, $native ? 128 : 8, sub {
-            return join '', map { $suite->{open}->($ctx, $_->@*) } @records;
-        }, sub ($result) { die "Wrong mixed output" unless $result eq "\0" x $total });
-    }
+    next if defined $size;
+    measure('open mixed sizes', length($mixed), 128, sub {
+        return join '', map { $open->($key, $_->@*) } @records;
+    }, sub ($result) { die "Wrong mixed output" unless $result eq $mixed });
 }

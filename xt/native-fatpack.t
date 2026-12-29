@@ -10,10 +10,8 @@ use IPC::Open3 qw(open3);
 use lib 't/lib';
 use Loopback;
 
-plan skip_all => 'Set PURE_TLS_TEST_NATIVE=1 to test the fatpacked script'
-    unless $ENV{PURE_TLS_TEST_NATIVE};
 plan skip_all => 'Build native-get.pl first' unless -f 'native-build/native-get.pl';
-my $server = Loopback->start($ENV{PURE_TLS_FIXTURE});
+my $server = Loopback->start;
 my $cwd = getcwd();
 my $dir = File::Temp->newdir;
 my $script = "$dir/native-get.pl";
@@ -37,10 +35,9 @@ sub import {
 GUARD
 close $fh or die "Write guard: $!";
 
-my sub get ($mode, $url, $unsupported = 0) {
-    my @options = $mode eq '--native' ? ("-I$guard", '-MCoreOnly') : ();
-    @options = ("-I$guard", '-MCoreOnly=unsupported') if $unsupported;
-    my @args = ($mode ? ($mode) : (), defined($url) ? ('--peer', '127.0.0.1', $url) : '--check');
+my sub get ($url, $unsupported = 0) {
+    my @options = ("-I$guard", $unsupported ? '-MCoreOnly=unsupported' : '-MCoreOnly');
+    my @args = defined($url) ? ('--peer', '127.0.0.1', $url) : ('--check');
     # Send diagnostics to a file so they cannot block a large response.
     my $log = File::Temp->new;
     local %ENV = (PATH => $dir, TMPDIR => $dir, SSL_CERT_FILE => $server->ca_file,
@@ -61,24 +58,22 @@ my sub get ($mode, $url, $unsupported = 0) {
 
 my $expected = pack('C*', 0 .. 255) x 256;
 {
-    my ($status, $body, $log) = get('--native', undef);
+    my ($status, $body, $log) = get(undef);
     is $status, 0, 'standalone self-test succeeds' or diag $log;
     is $body, '', 'no response body for the self-test';
     is $server->requests, 0, 'self-test makes no HTTP request';
 }
-for my $mode ('--native', '--pure', '') {
-    my $name = $mode || 'automatic';
-    my $backend = $mode eq '--pure' ? 'perl' : 'native';
-    my ($status, $body, $log) = get($mode, $server->url . 'large');
-    is $status, 0, "$name GET succeeds" or diag $log;
-    like $log, qr/^TLS records and X25519: $backend\r?$/m, "$name enables $backend";
-    ok $body eq $expected, "$name returns only the 64 KiB binary body";
+{
+    my ($status, $body, $log) = get($server->url . 'large');
+    is $status, 0, 'verified GET succeeds' or diag $log;
+    like $log, qr/^TLS records and X25519: native\r?$/m, 'standalone client loaded native code';
+    ok $body eq $expected, 'return only the 64 KiB binary body';
 }
 
 my $before = $server->requests;
-is $before, 3, 'one verified request per mode';
+is $before, 1, 'one verified request';
 for my $case ('untrusted', 'wrong-host') {
-    my ($status, $body, $log) = get('--native', $server->url($case));
+    my ($status, $body, $log) = get($server->url($case));
     ok $status && !($status & 127), "reject $case without crashing";
     # The untrusted peer's alternative root can fail RSA validation
     # before the chain builder reaches an untrusted certificate.
@@ -89,15 +84,13 @@ for my $case ('untrusted', 'wrong-host') {
 is $server->requests, $before, 'no HTTP requests after failed verification';
 
 {
-    my ($status, $body, $log) = get('--native', $server->url, 1);
-    ok $status && !($status & 127), 'required native mode fails on an unsupported target';
-    like $log, qr/Unsupported native Perl ABI/, 'identify the startup failure';
-    is $body, '', 'no data on startup failure';
-    is $server->requests, $before, 'required native mode does not silently retry';
-    ($status, $body, $log) = get('', $server->url . 'large', 1);
-    is $status, 0, 'automatic mode works on an unsupported target' or diag $log;
-    like $log, qr/^TLS records and X25519: perl\r?$/m, 'fall back to Perl at startup';
-    ok $body eq $expected, 'fallback returns the same binary body';
+    for my $url (undef, $server->url) {
+        my ($status, $body, $log) = get($url, 1);
+        ok $status && !($status & 127), 'unsupported target fails without crashing';
+        like $log, qr/Unsupported native Perl ABI/, 'identify the startup failure';
+        is $body, '', 'no data on startup failure';
+    }
+    is $server->requests, $before, 'unsupported target never sends a request';
 }
 
 opendir my $dh, $dir or die "Read script directory: $!";

@@ -185,7 +185,7 @@ sub shutdown ($self) {
 
 =head1 NAME
 
-Perl::Pure::TLS - Experimental TLS 1.3 client for Unix and Windows
+Perl::Pure::TLS - Experimental TLS 1.3 client for Linux, macOS and Windows
 
 =head1 SYNOPSIS
 
@@ -207,10 +207,11 @@ Perl::Pure::TLS - Experimental TLS 1.3 client for Unix and Windows
 
 =head1 DESCRIPTION
 
-This experimental client requires Perl 5.24 or later and a trusted PEM root
-bundle. Unix uses C</dev/urandom> and core modules. On Windows, use Strawberry
-Perl with L<Win32::API> for C<BCryptGenRandom> and L<Mozilla::CA> for the
-default bundle.
+This experimental client requires Perl 5.24 or later, L<Perl::Pure::Native>
+v0.0.1 or later and a trusted PEM root bundle. Linux and macOS use
+F</dev/urandom> for entropy. On Windows, use Strawberry Perl with
+L<Win32::API> for C<BCryptGenRandom> and L<Mozilla::CA> for the default
+bundle.
 
 It offers TLS 1.3 and HTTP/1.1 via ALPN. Key exchange uses X25519 or P-256
 after a HelloRetryRequest. Cipher suites in preference order are
@@ -219,35 +220,22 @@ C<TLS_AES_256_GCM_SHA384>. Server authentication uses ECDSA with P-256 or
 P-384, or RSA-PSS with an RSA key of 2048 to 4096 bits. Certificate chains
 may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
 
-=head1 NATIVE ACCELERATION
+=head1 NATIVE CODE
 
-Install L<Perl::Pure::Native> v0.0.1 or later to use the bundled native
-AES-GCM, ChaCha20-Poly1305 and X25519 implementation. It supports
-compatible 64-bit Perls on Linux and macOS (amd64 and arm64) and
-64-bit Strawberry Perl on Windows (amd64).
-The first connection tries this backend automatically. If the module
-is absent, loading fails or a startup self-test fails, the client uses
-Perl. It remembers the choice for this interpreter. Loading this module
-alone does not load any native image.
+The client uses bundled native code for AES-GCM, ChaCha20-Poly1305 and
+X25519. Supported targets are compatible 64-bit Perls on Linux and macOS
+(amd64 and arm64) and 64-bit Strawberry Perl on Windows (amd64).
+See L<Perl::Pure::Native/PLATFORMS> for Perl ABI requirements.
 
-To override the default, call one of these methods before connecting.
-
-    use Perl::Pure::TLS::Native;
-    Perl::Pure::TLS::Native->disable;  # Use Perl and skip native setup
-    # Perl::Pure::TLS::Native->enable;  # Require native support or die
-
-C<< Perl::Pure::TLS::Native->try_enable >> attempts initialization
-explicitly and returns a boolean. Both C<enable> and C<try_enable> can
-retry after a failure or C<disable>. Changes apply to new connections.
-Existing connections keep their backend, including during a handshake.
-An authentication error is always fatal.
+The first connection loads the native libraries and runs self-tests
+before sending ClientHello. An unsupported platform, a loading error or
+a failed self-test raises an exception. Subsequent connections reuse the
+tested code. Loading this module or looking up a CA file does not load
+the embedded libraries.
 
 Linux tries an anonymous memory file first. macOS and the Linux fallback
-load a temporary file under F</tmp>. Windows keeps the bridge and TLS
-DLLs in temporary directories until interpreter shutdown.
-Call C<disable> before the first
-connection to avoid loading the bundled code. Disabling later leaves
-already loaded code mapped.
+use temporary files under F</tmp>. Windows keeps the bridge and TLS DLLs
+in temporary directories until interpreter shutdown.
 
 =head1 METHODS
 

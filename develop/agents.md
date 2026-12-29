@@ -77,9 +77,9 @@ the lead. Only the lead merges into default branches, pushes or manages PRs.
    For security-sensitive changes, request a second review from someone
    other than the implementer when available. Resolve findings before merging.
 3. Run syntax checks and the full offline suite on the integrated tree with
-   tinyenv Perl 5.24 and 5.44. Check runtime dependencies against Perl 5.24
-   core even when extra test modules are installed. Only native Windows
-   may also use modules bundled with Strawberry Perl. For HTTP::Tiny changes,
+   tinyenv Perl 5.24 and 5.44. Check the [runtime dependencies](README.md#runtime-dependencies)
+   with Perl::Pure::Native and the modules bundled with each Perl.
+   For HTTP::Tiny changes,
    run both suites and the loopback test with the local TLS checkout first
    on the Perl library path. Report live checks separately.
 4. Record the result, remaining gaps and next task in `develop/history.md`.

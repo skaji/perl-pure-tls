@@ -48,13 +48,6 @@ my sub open_job ($r, $wire) {
     my $out = '';
     while (length $wire) {
         my $size = unpack('x3n', $wire);
-        my ($used, $data) = $r->_open_batch($wire, $size);
-        if ($used) {
-            return $data if !length($out) && $used == length($wire);
-            substr($wire, 0, $used, '');
-            $out .= $data;
-            next;
-        }
         my $header = substr($wire, 0, 5, '');
         my ($type, $body) = $r->open($header, substr($wire, 0, $size, ''));
         die 'Process serially' unless $type == 23 && length $body;
@@ -72,8 +65,6 @@ my sub child ($fd) {
         return if $cmd eq 'q';
         if ($cmd eq 'k') {
             $r = Perl::Pure::TLS::Record->new(recv_all($fd, 32));
-            # Parallel dispatch is reserved for bulk traffic.
-            Perl::Pure::TLS::AESGCM::GHASH::prefer_tables($r->{key});
             next;
         }
         if ($cmd eq 'x') {

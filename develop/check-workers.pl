@@ -26,14 +26,6 @@ my $open = \&Perl::Pure::TLS::Record::open;
         goto &$open;
     };
 }
-{
-    no warnings 'redefine';
-    my $batch = \&Perl::Pure::TLS::Record::_open_batch;
-    *Perl::Pure::TLS::Record::_open_batch = sub {
-        ++$serial if $$ == $owner;
-        goto &$batch;
-    };
-}
 require Perl::Pure::TLS::Parallel;
 Perl::Pure::TLS::Parallel->start(2, 1, 1);
 

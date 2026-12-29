@@ -18,7 +18,7 @@ my $http = HTTP::Tiny->new(
     proxy => undef, http_proxy => undef, https_proxy => undef,
     max_redirect => 0, verify_SSL => 1, timeout => 60,
 );
-ok scalar $http->can_ssl, 'pure backend available';
+ok scalar $http->can_ssl, 'Perl::Pure::TLS backend available';
 my $connect = Perl::Pure::TLS->can('connect');
 my @verified;
 {

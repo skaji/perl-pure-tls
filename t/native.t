@@ -5,54 +5,59 @@ use experimental qw(lexical_subs signatures);
 use Test::More;
 use Perl::Pure::TLS::Client;
 use Perl::Pure::TLS::Native;
+use Perl::Pure::TLS::Native::Images ();
 
-# Exercise the policy on every platform without loading a native image.
-my $native = 'Perl::Pure::TLS::Native';
-my $attempts = 0;
-my sub connect_client () {
+my $class = 'Perl::Pure::TLS::Native';
+my $target = Perl::Pure::Native::target();
+my $images = Perl::Pure::TLS::Native::Images::images();
+my ($digest, $data) = $images->{$target}->@*;
+
+my sub start () {
     no warnings 'redefine';
     local *Perl::Pure::TLS::Random::bytes = sub { return 'x' x 64 };
     return Perl::Pure::TLS::Client->new('example.org', 'unused');
 }
 
+# Failure to initialize must stop the connection before ClientHello.
 {
-    no warnings qw(once redefine);
-    local $INC{'Perl/Pure/TLS/Native/Crypto.pm'} = __FILE__;
-    local *Perl::Pure::TLS::Native::Crypto::new = sub { ++$attempts; die "load failed\n" };
-    ok !connect_client()->{crypto}, 'automatic initialization can fall back to Perl';
-    ok !connect_client()->{crypto}, 'later connections keep Perl';
-    is $attempts, 1, 'only one automatic attempt';
-    ok !$native->try_enable, 'explicit optional initialization can retry';
-    is $attempts, 2, 'explicit retry attempted';
-    eval { $native->enable };
-    like $@, qr/load failed/, 'required initialization fails visibly';
-
-    local *Perl::Pure::TLS::Native::Crypto::new = sub { bless {}, $_[0] };
-    local *Perl::Pure::TLS::Native::Crypto::self_test = sub { die "self-test failed\n" };
-    ok !$native->try_enable, 'failed self-test makes the accelerator unavailable';
-    ok !Perl::Pure::TLS::Native::backend(), 'never publish a partially initialized backend';
-    eval { $native->enable };
-    like $@, qr/self-test failed/, 'required initialization reports the self-test failure';
-
-    local *Perl::Pure::TLS::Native::Crypto::self_test = sub { 1 };
-    ok $native->try_enable, 'explicit retry can recover after the failed probe';
-    ok Perl::Pure::TLS::Native::backend(), 'publish the tested backend';
-    ok $native->disable, 'disable after activation';
-    ok !connect_client()->{crypto}, 'disable suppresses automatic initialization';
-    ok $native->enable, 'explicit enable overrides disable';
+    no warnings 'redefine';
+    local *Perl::Pure::TLS::Native::Images::images = sub { {} };
+    eval { start() };
+    like $@, qr/No native image for \Q$target\E/, 'report the missing target';
+    for my $bad (['0' x 64, $data], [$digest, substr($data, 0, 20)]) {
+        local *Perl::Pure::TLS::Native::Images::images = sub { +{ $target => $bad } };
+        eval { start() };
+        like $@, qr/Corrupt native image/, 'reject a corrupt TLS image';
+    }
 }
 
-$native->disable;
 {
-    local @INC = (sub {
-        die "Can't locate $_[1]\n" if $_[1] eq 'Perl/Pure/Native.pm';
-        return;
-    }, @INC);
-    ok !$native->try_enable, 'Perl::Pure::Native is optional';
-    ok !connect_client()->{crypto}, 'use Perl without the native runtime';
-    eval { $native->enable };
-    like $@, qr{Perl/Pure/Native\.pm}, 'explicit enable identifies the missing dependency';
-    ok !exists $INC{'Perl/Pure/TLS/Native/Images.pm'}, 'skip TLS images without a loader';
+    no warnings 'redefine';
+    local *Perl::Pure::TLS::Native::x25519 = sub { return "\0" x 32 };
+    eval { $class->instance('file') };
+    like $@, qr/Native X25519 self-test failed/, 'reject an incorrect known answer';
+    eval { start() };
+    like $@, qr/Native X25519 self-test failed/, 'never cache an untested binding';
 }
+
+my $checks = 0;
+my $self_test = \&Perl::Pure::TLS::Native::self_test;
+{
+    no warnings 'redefine';
+    local *Perl::Pure::TLS::Native::self_test = sub { ++$checks; goto &$self_test };
+    for (1 .. 2) {
+        my $client = start();
+        ok length($client->drain), 'queue ClientHello after successful initialization';
+    }
+}
+is $checks, 1, 'two connections share one successful self-test';
+
+my $lib = Perl::Pure::Native->load($images);
+my $invoke = $lib->function('pptls_transform');
+is $class->instance->{invoke}, $invoke, 'TLS uses the shared native binding';
+is $invoke->(''), undef, 'reject a missing operation';
+is $invoke->("\xff"), undef, 'reject an unknown operation';
+$class->instance->self_test;
+pass 'native operations still work after a rejected request';
 
 done_testing;
