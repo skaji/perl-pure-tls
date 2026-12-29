@@ -73,7 +73,7 @@ my sub child ($fd) {
         if ($cmd eq 'k') {
             $r = Perl::Pure::TLS::Record->new(recv_all($fd, 32));
             # Parallel dispatch is reserved for bulk traffic.
-            $r->{key}{seen} = 3;
+            Perl::Pure::TLS::AESGCM::GHASH::prefer_tables($r->{key});
             next;
         }
         if ($cmd eq 'x') {

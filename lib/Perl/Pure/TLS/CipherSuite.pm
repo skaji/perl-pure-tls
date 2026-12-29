@@ -19,6 +19,8 @@ my @suites = (
         prepare => sub ($key) { Perl::Pure::TLS::AESGCM->new($key) },
         seal => \&Perl::Pure::TLS::AESGCM::seal,
         open => \&Perl::Pure::TLS::AESGCM::open,
+        batch_limit => \&Perl::Pure::TLS::AESGCM::batch_limit,
+        open_batch => \&Perl::Pure::TLS::AESGCM::open_batch,
     },
     {
         id => 0x1303, name => 'TLS_CHACHA20_POLY1305_SHA256', bits => 256, key_size => 32,
@@ -30,6 +32,8 @@ my @suites = (
         prepare => sub ($key) { Perl::Pure::TLS::AESGCM->new($key) },
         seal => \&Perl::Pure::TLS::AESGCM::seal,
         open => \&Perl::Pure::TLS::AESGCM::open,
+        batch_limit => \&Perl::Pure::TLS::AESGCM::batch_limit,
+        open_batch => \&Perl::Pure::TLS::AESGCM::open_batch,
     },
 );
 

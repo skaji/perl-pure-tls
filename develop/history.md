@@ -1043,3 +1043,48 @@ Median times in milliseconds (five samples before, nine after) were:
 | 4 KiB | Reused | 1252.28 | 279.78 | 18.25 |
 | 16 KiB | New | 951.54 | 282.69 | 12.74 |
 | 16 KiB | Reused | 912.91 | 243.19 | 11.05 |
+
+## 2026-12-29 — Separate AES, GHASH and TLS record batching
+
+Compared with 8ccfa8b on an Apple M4, Perl 5.44.0 (64-bit integers)
+and HTTP::Tiny 6944537. Alternate the order of the two builds between
+pairs. Times below are medians of per-run medians in milliseconds.
+
+The record reader now asks the suite for a batch limit and a per-record
+opener. Check the inner type before opening the next record so a
+KeyUpdate can stop the batch. The low-word sequence check now tests the
+actual batch width, allowing a pair when four records would wrap.
+GHASH table selection keeps the same thresholds. Regenerate the unrolled
+X25519 products with `perl develop/generate-x25519.pl` and check them with
+`prove -l xt/generated-x25519.t`.
+
+Warmed AES-128-GCM (`batches 21`, ten pairs). Four 4 KiB records took
+about 1.5% longer in aggregate and were slower in every pair. Keep the
+separation for readability. Other batch medians differed by at most 0.5%.
+
+| Payload | Records | Before | After |
+|---|---:|---:|---:|
+| 4 KiB | 1 | 0.1694 | 0.1699 |
+| 4 KiB | 2 | 0.2596 | 0.2606 |
+| 4 KiB | 4 | 0.4654 | 0.4722 |
+| 4 KiB | 8 | 0.8098 | 0.8125 |
+| 16 KiB | 1 | 0.4422 | 0.4402 |
+| 16 KiB | 2 | 0.7688 | 0.7686 |
+| 16 KiB | 4 | 1.4656 | 1.4674 |
+
+In five pairs of `records 15`, mixed AES open took 0.8326 vs 0.8264 ms.
+X25519 public key generation with a fixed input took 7.69 vs 7.56 ms
+(five pairs, 14 samples of five calls per process after warm-up).
+
+Verified 10 MiB loopback file downloads with AES-128-GCM
+(`download 9 --file`, five pairs, same prebuilt Go fixture).
+
+| Server writes | Connection | Before | After |
+|---|---|---:|---:|
+| 4 KiB | New | 319.48 | 316.20 |
+| 4 KiB | Reused | 279.55 | 282.54 |
+| 16 KiB | New | 286.74 | 285.54 |
+| 16 KiB | Reused | 244.33 | 248.28 |
+
+Reused 16 KiB downloads took longer in all five pairs (0.4% to 4.4%).
+For the other three cases the direction varied between pairs.

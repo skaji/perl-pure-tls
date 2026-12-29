@@ -232,7 +232,7 @@ sub feed ($self, $chunk) {
             last if length($self->{wire}) < 5 + $size;
             # Never wait for more input to fill a batch or skip a
             # handshake fragment, idle limit or handshake state check.
-            if ($type == 23 && $size >= 1041 && length($self->{wire}) >= 2 * (5 + $size)
+            if ($type == 23 && length($self->{wire}) >= 2 * (5 + $size)
                 && $self->connected && !length($self->{fragment}) && $self->{idle} < 1024) {
                 my ($used, $body) = $self->{reader}->_open_batch($self->{wire}, $size);
                 if ($used) {

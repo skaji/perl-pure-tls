@@ -64,6 +64,17 @@ for my $id (0x1301, 0x1302) {
     }
 }
 
+# A suite can decline batching entirely or for a particular size.
+for my $case ([0x1301, 1023], [0x1303, 1024]) {
+    my ($id, $length) = $case->@*;
+    my ($in, $out) = map { $record->new('r' x 32, cipher_suite($id)) } 1 .. 2;
+    my $wire = join '', map { $out->seal(23, $_ x $length) } 'a', 'b';
+    my @batch = $in->_open_batch($wire, $length + 17);
+    ok !@batch && !$in->{seq}, "leave suite $id and $length bytes for single-record reads";
+    my ($type, $body) = $in->open(substr($wire, 0, 5), substr($wire, 5, $length + 17));
+    is_deeply [$type, $body], [23, 'a' x $length], 'first record still opens normally';
+}
+
 my sub connected () {
     return bless {
         state => 'connected', idle => 0, wire => '', fragment => '',
@@ -127,4 +138,14 @@ my $reader = $record->new('r' x 32);
 $reader->{seq} = 0xfffffffe;
 my @batch = $reader->_open_batch($wire, $size + 17);
 ok !@batch && $reader->{seq} == 0xfffffffe, 'defer low-word wrap to the normal record reader';
+# Two records still fit before the low word wraps, even when four do not.
+$reader->{seq} = 0xfffffffd;
+my $last_pair = '';
+for my $seq (0xfffffffd, 0xfffffffe) {
+    my $iv = $reader->{iv} ^. pack('x8N', $seq);
+    $last_pair .= $header . $reader->{key}->seal($iv, $header, ('x' x $size) . "\x17");
+}
+my ($used, $body) = $reader->_open_batch($last_pair, $size + 17);
+ok $used == length($last_pair) && $body eq 'x' x (2 * $size) && $reader->{seq} == 0xffffffff,
+    'check low-word capacity against the selected batch size';
 done_testing;
