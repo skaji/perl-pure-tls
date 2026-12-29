@@ -39,3 +39,4 @@ bearssl/ecdsa_i31_vrfy_raw.c
 verify.c
 bearssl/i31_modpow2.c
 bearssl/rsa_i31_pub.c
+p256.c

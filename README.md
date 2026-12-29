@@ -3,7 +3,8 @@
 Perl::Standalone::TLS is an experimental TLS 1.3 client for Perl. You can make
 verified HTTP/1.1 requests with a fork of HTTP::Tiny or wrap a connected
 TCP socket yourself. The client ships precompiled code for AES-GCM,
-ChaCha20-Poly1305, X25519, ECDSA verification and RSA public-key operations.
+ChaCha20-Poly1305, X25519 and P-256 key exchange, ECDSA verification
+and RSA public-key operations.
 It runs without a compiler, OpenSSL, IO::Socket::SSL or Net::SSLeay.
 
 **For experiments only.** Do not use this client to protect sensitive data.
@@ -26,8 +27,7 @@ or later and a current PEM bundle of trusted root certificates.
 The first connection loads the [bundled libraries](develop/native.md#initialization)
 and runs self-tests before sending ClientHello. An unsupported platform,
 a loading error or a failed self-test stops the connection. Later connections
-reuse the tested code. Perl handles the handshake, certificate path validation
-and P-256 key exchange.
+reuse the tested code. Perl handles the handshake and certificate path validation.
 
 ## Try it with HTTP::Tiny
 

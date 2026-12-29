@@ -2,7 +2,7 @@
 
 [BearSSL](https://bearssl.org/) provides a small GCM implementation with
 separate CTR and GHASH backends. The same GCM code can use portable C or
-CPU instructions. BearSSL also provides ChaCha20-Poly1305, X25519
+CPU instructions. BearSSL also provides ChaCha20-Poly1305, X25519, P-256
 and the public-key operations used in signature verification.
 The [source list](sources.txt) identifies the files used by the build.
 The client needs neither a system copy of BearSSL nor OpenSSL. See the
@@ -44,12 +44,23 @@ keeps these bytes private, compares the entire 16-byte tag when opening
 and returns no plaintext on failure. It clears the scratch buffer on
 both success and failure.
 
+## P-256 key exchange
+
+On a P-256 retry, Perl samples a private scalar and validates the peer
+point before key agreement. The [adapter](p256.c) checks the scalar
+range and uses the same BearSSL i31 implementation as ECDSA. Operation
+14 takes a 32-byte big-endian scalar and returns a 65-byte uncompressed
+public key. Operation 15 also takes a 65-byte uncompressed peer point.
+It checks the multiplier's success flag before returning the 32-byte
+X coordinate, preserving leading zeros. The adapter clears its temporary
+scalar limbs and point. Copies may remain in Perl or on the native stack.
+
 ## Signature verification
 
 Perl parses DER and hashes the signed data. For ECDSA, the
 [adapter](verify.c) passes an uncompressed P-256 or P-384 point,
 fixed-width signature integers and a SHA-256 or SHA-384 digest to
-`br_ecdsa_i31_vrfy_raw`. P-256 key exchange stays in Perl.
+`br_ecdsa_i31_vrfy_raw`.
 
 For RSA, `br_rsa_i31_public` applies the public key to the signature.
 Perl checks the resulting encoded message against the expected RSA-PSS

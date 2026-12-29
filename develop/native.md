@@ -205,16 +205,16 @@ An incompatible ABI may crash the interpreter during initialization.
 
 [CipherSuite.pm](../lib/Perl/Standalone/TLS/CipherSuite.pm) selects the native
 record operations for each suite. [Native.pm](../lib/Perl/Standalone/TLS/Native.pm)
-uses the same library for X25519 public keys and shared secrets, ECDSA
+uses the same library for X25519 and P-256 public keys and shared secrets, ECDSA
 verification and the RSA public-key operation.
-The handshake, transcript, key schedule, sequence numbers, record framing,
-certificate path validation and P-256 key exchange stay in Perl.
+The handshake, transcript, key schedule, sequence numbers, record framing
+and certificate path validation stay in Perl.
 
 Prefer a small, maintained external implementation with a review history,
 a compatible license and documented timing assumptions. Consider writing
 a primitive in C only if no suitable external implementation fits.
 The [native adapters](../native/crypto/README.md) use selected BearSSL
-sources for record protection, X25519 and signature verification.
+sources for record protection, key exchange and signature verification.
 The image includes portable AES and GHASH as well as CPU-specific paths.
 An AEAD call authenticates the whole tag before releasing plaintext.
 Startup checks all three suites against known records, including modified
@@ -241,11 +241,18 @@ process can be compared across requests.
 For the earlier Unix and Windows comparisons, see the
 [measurements before removing the Perl implementations](https://github.com/skaji/perl-standalone-tls/blob/bff53c1/develop/native.md#measurements).
 
+For a new connection to the Go fixture's `retry-p256` server, the median
+1 KiB GET fell from 326.00 ms to 8.52 ms when P-256 key exchange moved
+to BearSSL. This separate test used seven requests after a warm-up on
+the same Mac, with the fixture root added to the system CA bundle.
+The server requests P-256 via HelloRetryRequest and uses a P-256 leaf
+under a P-384 intermediate. The initial key share remains X25519.
+
 ### Current image sizes
 
-The image module grew from 147,585 to 231,880 bytes.
+The image module grew from 147,585 to 233,916 bytes.
 With Perl::Standalone::Native v0.1.0 and HTTP::Tiny at `47e7386`, the
-standalone example grew from 347,891 to 428,236 bytes.
+standalone example grew from 347,891 to 428,397 bytes.
 
 Before the rename, removing the Perl implementations reduced the standalone example from
 395,346 to 336,582 bytes, or from 188,617 to 172,137 bytes when packed
@@ -253,11 +260,11 @@ with `perl-gzip-script`. Sizes vary with the compiler, linker and revision.
 
 | Target | TLS library bytes | Compressed Base64 bytes including line breaks |
 | --- | ---: | ---: |
-| darwin-arm64 | 69,792 | 36,863 |
-| darwin-amd64 | 60,952 | 41,783 |
-| linux-arm64 | 66,592 | 50,577 |
-| linux-amd64 | 78,960 | 51,060 |
-| windows-amd64 | 72,704 | 48,433 |
+| darwin-arm64 | 69,824 | 37,240 |
+| darwin-amd64 | 60,984 | 42,144 |
+| linux-arm64 | 66,592 | 51,019 |
+| linux-amd64 | 78,960 | 51,518 |
+| windows-amd64 | 73,216 | 48,831 |
 
 ### Reproduce a run
 

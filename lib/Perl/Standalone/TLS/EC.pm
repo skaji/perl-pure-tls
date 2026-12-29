@@ -10,20 +10,11 @@ use Perl::Standalone::TLS::DER;
 use Perl::Standalone::TLS::Native ();
 use Perl::Standalone::TLS::Random ();
 
-# Field elements have little-endian 16-bit limbs. Points use homogeneous
-# coordinates (X:Y:Z) with affine coordinates (X/Z, Y/Z).
+# Field elements for public key validation use little-endian 16-bit limbs.
 my sub limbs ($bytes) { return [reverse unpack 'n*', $bytes] }
 
-my sub parameters ($p, $n, $b, $x, $y) {
-    my $size = length $p;
-    my $zero = [(0) x ($size / 2)];
-    my $one  = [1, (0) x ($size / 2 - 1)];
-    return {
-        size => $size, p => $p, n => $n, b => limbs($b),
-        generator => [limbs($x), limbs($y), $one],
-        infinity => [$zero, $one, $zero],
-        one => $one,
-    };
+my sub parameters ($p, $n, $b) {
+    return { size => length($p), p => $p, n => $n, b => limbs($b) };
 }
 
 # NIST SP 800-186 sections 3.2.1.3 and 3.2.1.4.
@@ -32,15 +23,11 @@ my %curve = (
         ffffffff00000001000000000000000000000000ffffffffffffffffffffffff
         ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
         5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
-        6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296
-        4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5
     )),
     p384 => parameters(map { pack 'H*', $_ } qw(
         fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff
         ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973
         b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef
-        aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7
-        3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f
     )),
 );
 
@@ -100,8 +87,7 @@ my sub normalize ($x) {
 }
 
 my sub mul ($x, $y) {
-    # Defer carries through addition and subtraction. The point formulas
-    # bound each input limb by 12 * 2^16. Even after the folds below
+    # Inputs here are normalized 16-bit limbs. Even after the folds below
     # each coefficient contains at most 395 products, fitting in 48 bits.
     # To bound the count, start with 1, 2, ..., n, ..., 2, 1 products
     # and apply each fold below with all positive signs.
@@ -134,44 +120,6 @@ my sub encode ($x) {
     return pack 'n*', reverse $reduced->@*;
 }
 
-# Complete addition for a = -3 (Renes, Costello and Batina, Appendix A.2,
-# https://eprint.iacr.org/2015/1060). This also handles doubling,
-# opposite points and the point at infinity.
-my sub point_add ($c, $p, $q) {
-    my ($x, $y, $z) = $p->@*;
-    my ($u, $v, $w) = $q->@*;
-    my $xx = mul($x, $u);
-    my $yy = mul($y, $v);
-    my $zz = mul($z, $w);
-    my $xy = subtract(mul(add($x, $y), add($u, $v)), add($xx, $yy));
-    my $yz = subtract(mul(add($y, $z), add($v, $w)), add($yy, $zz));
-    my $xz = subtract(mul(add($x, $z), add($u, $w)), add($xx, $zz));
-
-    my $d = triple(subtract($xz, mul($c->{b}, $zz)));
-    my $plus  = add($yy, $d);
-    my $minus = subtract($yy, $d);
-    my $e = triple(subtract(mul($c->{b}, $xz), add($xx, triple($zz))));
-    my $f = triple(subtract($xx, $zz));
-    return [
-        subtract(mul($xy, $plus), mul($yz, $e)),
-        add(mul($plus, $minus), mul($e, $f)),
-        add(mul($yz, $minus), mul($xy, $f)),
-    ];
-}
-
-my sub affine ($c, $point) {
-    my ($x, $y, $z) = $point->@*;
-    die "Invalid EC point at infinity\n" unless unpack('%32C*', encode($z));
-    # Invert using the fixed public exponent p - 2. Both primes end in ff.
-    my $exponent = substr($c->{p}, 0, -1) . "\xfd";
-    my $inv = $c->{one};
-    for my $bit (split //, unpack('B*', $exponent)) {
-        $inv = mul($inv, $inv);
-        $inv = mul($inv, $z) if $bit;
-    }
-    return (encode(mul($x, $inv)), encode(mul($y, $inv)));
-}
-
 my sub check_bytes (@inputs) {
     for (@inputs) {
         die "EC requires byte strings\n" if !defined || ref || utf8::is_utf8($_);
@@ -193,21 +141,7 @@ sub public_key ($curve, $encoded) {
     my ($x, $y) = (limbs($u), limbs($v));
     my $rhs = add(subtract(mul(mul($x, $x), $x), triple($x)), $c->{b});
     die "EC public key is not on the curve\n" unless encode(mul($y, $y)) eq encode($rhs);
-    return bless { curve => $curve, encoded => $encoded, point => [$x, $y, [$c->{one}->@*]] }, __PACKAGE__;
-}
-
-# P-256 ECDHE. Always evaluate both candidates for every scalar bit.
-# Perl operations themselves have no constant-time guarantee.
-my sub scale ($point, $secret) {
-    my $c = $curve{p256};
-    my $r = $c->{infinity};
-    for my $i (0 .. 255) {
-        my $bit = vec($secret, $i ^ 7, 1);
-        my $double = point_add($c, $r, $r);
-        my $sum = point_add($c, $double, $point);
-        $r = [map { select_limbs($double->[$_], $sum->[$_], $bit) } 0 .. 2];
-    }
-    return affine($c, $r);
+    return bless { curve => $curve, encoded => $encoded }, __PACKAGE__;
 }
 
 my sub valid_secret ($secret) {
@@ -223,8 +157,7 @@ sub generate () {
     for (1 .. 64) {
         my $secret = Perl::Standalone::TLS::Random::bytes(32);
         next unless valid_secret($secret);
-        my ($x, $y) = scale($curve{p256}{generator}, $secret);
-        return ($secret, "\x04$x$y");
+        return ($secret, Perl::Standalone::TLS::Native->instance->p256_public($secret));
     }
     die "Cannot generate a valid P-256 scalar\n";
 }
@@ -232,8 +165,7 @@ sub generate () {
 sub shared_secret ($secret, $peer) {
     die "Invalid P-256 scalar\n" unless valid_secret($secret);
     my $key = public_key('p256', $peer);
-    my ($x) = scale($key->{point}, $secret);
-    return $x;
+    return Perl::Standalone::TLS::Native->instance->p256($secret, $key->{encoded});
 }
 
 # Convert canonical positive DER integers to fixed-width unsigned bytes.

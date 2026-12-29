@@ -223,7 +223,7 @@ may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
 =head1 NATIVE CODE
 
 The client uses bundled native code for AES-GCM, ChaCha20-Poly1305,
-X25519, ECDSA verification and RSA public-key operations.
+X25519 and P-256 key exchange, ECDSA verification and RSA public-key operations.
 Supported targets are compatible 64-bit Perls on Linux and macOS
 (amd64 and arm64) and 64-bit Strawberry Perl on Windows (amd64).
 See L<Perl::Standalone::Native/PLATFORMS> for Perl ABI requirements.

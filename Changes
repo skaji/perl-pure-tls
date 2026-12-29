@@ -12,7 +12,7 @@ NEXT
     operations. Remove the runtime dependency on Math::BigInt.
   - Verify ECDSA P-256 and P-384 signatures and RSA-PSS certificate
     signatures, including mixed RSA and EC certificate paths.
-  - Support P-256 key exchange, HelloRetryRequest and cookies.
+  - Use native P-256 key exchange for retries. Support HelloRetryRequest and cookies.
   - Add ChaCha20-Poly1305 and AES-256-GCM with SHA-384. Expose the
     negotiated cipher_suite and rotate outgoing traffic keys.
   - Reject eight compromised eMudhra intermediate public keys.

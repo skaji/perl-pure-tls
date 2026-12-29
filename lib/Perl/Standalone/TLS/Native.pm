@@ -83,6 +83,24 @@ sub x25519 ($self, $private, $peer) {
     return $secret;
 }
 
+sub p256_public ($self, $private) {
+    die "Expected a 32-byte P-256 scalar" unless defined($private) && !ref($private)
+        && !utf8::is_utf8($private) && length($private) == 32;
+    my $point = $self->{invoke}->("\x0e" . $private);
+    die "Invalid P-256 public key" unless defined($point) && length($point) == 65 && ord($point) == 4;
+    return $point;
+}
+
+sub p256 ($self, $private, $peer) {
+    for ($private, $peer) {
+        die "P-256 requires byte strings" if !defined || ref || utf8::is_utf8($_);
+    }
+    die "Invalid P-256 key size" unless length($private) == 32 && length($peer) == 65;
+    my $secret = $self->{invoke}->("\x0f" . $private . $peer);
+    die "Invalid P-256 shared secret" unless defined($secret) && length($secret) == 32;
+    return $secret;
+}
+
 sub ecdsa_verify ($self, $point, $signature, $digest) {
     for ($point, $signature, $digest) {
         die "ECDSA requires byte strings" if !defined || ref || utf8::is_utf8($_);
