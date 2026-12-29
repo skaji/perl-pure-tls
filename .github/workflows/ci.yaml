@@ -50,8 +50,8 @@ jobs:
         run: |
           perl develop/build-native.pl
           perl develop/embed-native.pl linux-amd64
-          perl develop/fatpack-native.pl http-tiny/lib >build/native-get.pl
-          PURE_TLS_TEST_NATIVE=1 prove -Ibuild/lib -Ibuild/test -l xt/native-*.t
+          perl develop/fatpack-native.pl --use-build http-tiny/lib >build/native-get.pl
+          PURE_TLS_TEST_NATIVE=1 prove -Ibuild/lib -Ibuild/test -Ilib xt/native-*.t
   test-native:
     strategy:
       fail-fast: false
@@ -66,14 +66,25 @@ jobs:
           ref: ${{ env.HTTP_TINY_REF }}
           path: http-tiny
           persist-credentials: false
-      - name: Build and exercise the standalone script with system Perl
+      - uses: actions/setup-go@v7
+        if: runner.os == 'macOS'
+        with:
+          go-version: stable
+          cache: false
+      - name: Test the checked-in images with system Perl
         run: |
           /usr/bin/perl -V:version -V:archname
+          mkdir -p build
+          go build -o build/fixture develop/server.go
+          /usr/bin/perl develop/fatpack-native.pl http-tiny/lib >build/native-get.pl
+          PURE_TLS_FIXTURE=build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove xt/native-fatpack.t
+      - name: Rebuild and exercise the host image
+        run: |
           /usr/bin/perl develop/build-native.pl
           target=$(/usr/bin/perl -Ilib -MPerl::Pure::TLS::Native::Bridge -e 'print Perl::Pure::TLS::Native::Bridge::target()')
           /usr/bin/perl develop/embed-native.pl "$target"
-          /usr/bin/perl develop/fatpack-native.pl http-tiny/lib >build/native-get.pl
-          PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Ibuild/lib -Ibuild/test -l xt/native-*.t
+          /usr/bin/perl develop/fatpack-native.pl --use-build http-tiny/lib >build/native-get.pl
+          PURE_TLS_FIXTURE=build/fixture PURE_TLS_TEST_NATIVE=1 /usr/bin/prove -Ibuild/lib -Ibuild/test -Ilib xt/native-*.t
       - uses: actions/upload-artifact@v7
         if: inputs.native_bundle
         with:
@@ -108,7 +119,7 @@ jobs:
       - id: pack
         run: |
           perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64
-          perl develop/fatpack-native.pl http-tiny/lib >build/native-get.pl
+          perl develop/fatpack-native.pl --use-build http-tiny/lib >build/native-get.pl
           digest=$(sha256sum build/native-get.pl | cut -d' ' -f1)
           echo "sha256=$digest" >>"$GITHUB_OUTPUT"
           echo "Experimental native-get.pl SHA-256 \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
@@ -134,6 +145,11 @@ jobs:
         with:
           name: native-get
           path: build
+      - uses: actions/setup-go@v7
+        if: runner.os == 'macOS'
+        with:
+          go-version: stable
+          cache: false
       - name: Verify the same four-target script against a local HTTPS server
         env:
           SHA256: ${{ needs.pack-native.outputs.sha256 }}

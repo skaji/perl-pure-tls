@@ -1170,3 +1170,25 @@ Before distributing executable images, review the ABI and platform gates,
 reproduce builds from pinned sources and establish artifact verification
 for the whole script. For further performance work, profile short-lived
 downloads separately from batches of requests on a single connection.
+
+## 2026-12-29 — Check in the four native TLS images
+
+The [image module](../lib/Perl/Pure/TLS/Native/Images.pm) was generated
+from the native sources at `2983a52` with Apple Clang 21.0.0 on macOS and
+GCC 15.3.0 on Linux. Rebuilding both architectures on each OS reproduced
+all four previously tested TLS binaries byte for byte. The [integrity
+test](../xt/embedded-images.t) checks the target list and the SHA-256
+digest of each decoded image without loading machine code.
+
+Keep the separate zlib streams and Base64 in one module. With an outer
+gzip layer the smallest raw binary prototype saved about 5 KiB and needed
+a custom loader. Only the selected image needs decoding. The normal Perl
+path keeps the images unloaded. Use `--use-build` to test a local rebuild
+without changing the default four-target script. The reverse operation
+remains a test fixture.
+
+Perl 5.24 and 5.44 passed the offline suites on macOS arm64. The same
+packed script passed verified loopback requests on Linux arm64. The first
+manual bundle run had passed the digest and startup checks on both Mac
+runners but lacked Go for the HTTPS fixture. The native jobs now set up Go
+on macOS and exercise both the checked-in images and fresh builds.

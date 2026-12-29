@@ -89,8 +89,8 @@ meaning. Use the instance method to check the selected backend.
 
 ### Record performance
 
-The [optional native backend](native.md) accelerates record protection
-for all three suites and X25519. It leaves the default Perl path intact.
+The [optional native backend](native.md) includes four prebuilt images for
+record protection in all three suites and X25519. Perl remains the default.
 Before enabling a new Perl release, test the bridge on both threaded and
 non-threaded builds and check the final binary's dependencies.
 

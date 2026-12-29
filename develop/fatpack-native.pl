@@ -3,10 +3,13 @@ use warnings;
 use experimental qw(lexical_subs signatures);
 
 use File::Find ();
+use Getopt::Long qw(GetOptions);
 
+my $use_build;
+my $ok = GetOptions('use-build' => \$use_build);
 my ($http, $script) = @ARGV;
-die "Usage: $0 path/to/HTTP-Tiny/lib [script.pl]\n"
-    unless @ARGV && @ARGV <= 2 && -f "$http/HTTP/Tiny.pm";
+die "Usage: $0 [--use-build] path/to/HTTP-Tiny/lib [script.pl]\n"
+    unless $ok && @ARGV && @ARGV <= 2 && -f "$http/HTTP/Tiny.pm";
 $script //= 'eg/native-get.pl';
 
 my sub read_file ($path) {
@@ -15,7 +18,7 @@ my sub read_file ($path) {
     return <$fh>;
 }
 
-# Include exactly this checkout, its generated images and the HTTP adapter.
+# Include this checkout and the HTTP adapter.
 my %files;
 File::Find::find({
     no_chdir => 1,
@@ -26,8 +29,12 @@ File::Find::find({
 die "Run from the TLS checkout root\n" unless $files{'Perl/Pure/TLS.pm'};
 
 my $images = 'Perl/Pure/TLS/Native/Images.pm';
-die "Run develop/embed-native.pl first\n" unless -f "build/lib/$images";
-$files{$images} = "build/lib/$images";
+# A leftover host-only build must never replace the checked-in target set.
+if ($use_build) {
+    die "Run develop/embed-native.pl first\n" unless -f "build/lib/$images";
+    $files{$images} = "build/lib/$images";
+}
+die "Missing $images\n" unless $files{$images};
 $files{'HTTP/Tiny.pm'} = "$http/HTTP/Tiny.pm";
 my $body = read_file($script);
 my $shebang = $body =~ s/\A(#![^\n]*)\n// ? $1 : '#!/usr/bin/env perl';

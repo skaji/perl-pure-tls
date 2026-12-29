@@ -117,6 +117,9 @@
       "Perl::Pure::TLS::Native::Bridge" : {
          "file" : "lib/Perl/Pure/TLS/Native/Bridge.pm"
       },
+      "Perl::Pure::TLS::Native::Images" : {
+         "file" : "lib/Perl/Pure/TLS/Native/Images.pm"
+      },
       "Perl::Pure::TLS::Native::Memfd" : {
          "file" : "lib/Perl/Pure/TLS/Native/Memfd.pm"
       },

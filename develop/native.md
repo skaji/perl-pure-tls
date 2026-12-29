@@ -45,7 +45,23 @@ of a successful HTTPS GET to stdout and disables proxies and redirects.
 entirely. By default the script tries native initialization once, then uses
 Perl if initialization failed. A record authentication error is always fatal.
 
-## Build all four targets with GitHub Actions
+## Pack the checked-in images
+
+The [image module](../lib/Perl/Pure/TLS/Native/Images.pm) contains all four
+targets. The default packer uses this module even when a previous build
+is present. Set `http` to the HTTP::Tiny fork's `lib` directory.
+
+```sh
+http=../HTTP-Tiny/lib
+mkdir -p build
+perl develop/fatpack-native.pl "$http" >build/native-get.pl
+perl build/native-get.pl --native --check
+```
+
+The packer uses only Perl core modules. To test the checked-in backend
+without packing a script, run `perl -Ilib -I"$http" eg/native-get.pl --native --check`.
+
+## Rebuild all four targets with GitHub Actions
 
 For a trusted revision, run [CI](../.github/workflows/ci.yaml) manually
 with `native_bundle` selected. Each native runner builds and tests its own
@@ -65,21 +81,21 @@ artifact contains only the experimental script and expires after seven
 days. This is a development build. A matching digest checks the transfer
 and does not authenticate the build environment.
 
-## Build from a checkout
+## Rebuild from source
 
 Use a trusted checkout on a build machine with Perl, a C compiler, the
-platform linker and inspection tools. The packer uses only core modules.
-Go 1.18 or later runs the offline HTTPS fixture. Set `http` to the fork's
-`lib` directory. The example below builds one host image.
+platform linker and inspection tools. Go 1.18 or later runs the offline
+HTTPS fixture. Use `--use-build` and put `build/lib` first on the module
+path to test a new image without overwriting the checked-in set.
 
 ```sh
 http=../HTTP-Tiny/lib
 perl develop/build-native.pl
 target=$(perl -Ilib -MPerl::Pure::TLS::Native::Bridge -e 'print Perl::Pure::TLS::Native::Bridge::target()')
 perl develop/embed-native.pl "$target"
-perl develop/fatpack-native.pl "$http" >build/native-get.pl
+perl develop/fatpack-native.pl --use-build "$http" >build/native-get.pl
 perl build/native-get.pl --native --check
-PURE_TLS_TEST_NATIVE=1 prove -I"$http" -Ibuild/lib -Ibuild/test -lr t xt
+PURE_TLS_TEST_NATIVE=1 prove -Ibuild/lib -Ibuild/test -Ilib -I"$http" -r t xt
 ```
 
 For all four targets, run `perl develop/build-native.pl arm64` and
@@ -91,18 +107,19 @@ files together under one `build/` directory. Then run the following.
 
 ```sh
 perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64
-perl develop/fatpack-native.pl "$http" >build/native-get.pl
+perl develop/fatpack-native.pl --use-build "$http" >build/native-get.pl
 ```
 
 The [embedding step](embed-native.pl) checks the object format, CPU and
 entry point names, compresses each binary separately, encodes it with
-Base64 and includes the license
-notices. The [packer](fatpack-native.pl) combines the TLS modules, the
-generated `Images.pm`, the fork's `HTTP/Tiny.pm` and the entry script.
+Base64 and includes the license notices. The [packer](fatpack-native.pl)
+combines the TLS modules, the selected `Images.pm`, the fork's
+`HTTP/Tiny.pm` and the entry script.
 It adds an `@INC` hook that opens each bundled module from memory.
-The reverse-bytes test image stays in `build/test`. No generated binary
-is tracked by Git. Build from a checkout because the distribution archive
-excludes the native sources and development tools.
+The reverse-bytes test image stays in `build/test`. To update the tracked
+module, copy the verified four-target `build/lib/Perl/Pure/TLS/Native/Images.pm`
+to `lib/Perl/Pure/TLS/Native/Images.pm` and run `prove -l xt/embedded-images.t`.
+The distribution archive excludes the native sources and development tools.
 
 To package another program, pass its path as the second argument to
 `develop/fatpack-native.pl`. The program must supply any additional
@@ -211,9 +228,9 @@ temporary-image load outweighed the handshake savings for one small GET.
 | Linux arm64 | 31.50 | 34.54 | 66.38 | 52.75 |
 | Linux amd64 | 102.19 | 111.55 | 173.98 | 146.28 |
 
-The local four-target example was 345,944 bytes including the header
+The local four-target example is 346,005 bytes including the header
 with source and license information. The generated image module contributed
-121,264 bytes after packing, including the license notices and module
+121,325 bytes after packing, including the license notices and module
 wrapper. These sizes vary with compiler, linker and revisions.
 
 | Target | Raw bytes | Compressed Base64 bytes including line breaks |
@@ -223,7 +240,7 @@ wrapper. These sizes vary with compiler, linker and revisions.
 | linux-arm64 | 66,728 | 32,823 |
 | linux-amd64 | 58,688 | 33,512 |
 
-Reproduce from the checkout with the generated four-target image module.
+Reproduce from the checkout after packing the checked-in images.
 
 ```sh
 go build -o build/fixture develop/server.go
