@@ -205,15 +205,16 @@ An incompatible ABI may crash the interpreter during initialization.
 
 [CipherSuite.pm](../lib/Perl/Standalone/TLS/CipherSuite.pm) selects the native
 record operations for each suite. [Native.pm](../lib/Perl/Standalone/TLS/Native.pm)
-uses the same library for X25519 public keys and shared secrets.
+uses the same library for X25519 public keys and shared secrets, ECDSA
+verification and the RSA public-key operation.
 The handshake, transcript, key schedule, sequence numbers, record framing,
-certificate verification and P-256 key exchange stay in Perl.
+certificate path validation and P-256 key exchange stay in Perl.
 
 Prefer a small, maintained external implementation with a review history,
 a compatible license and documented timing assumptions. Consider writing
 a primitive in C only if no suitable external implementation fits.
 The [native adapters](../native/crypto/README.md) use selected BearSSL
-sources for AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 and X25519.
+sources for record protection, X25519 and signature verification.
 The image includes portable AES and GHASH as well as CPU-specific paths.
 An AEAD call authenticates the whole tag before releasing plaintext.
 Startup checks all three suites against known records, including modified
@@ -226,22 +227,25 @@ and stack usage.
 
 The [10 MiB download results](../README.md#performance) measure a
 five-target script on an Apple M2 running macOS and Perl 5.44.0. Each
-figure is the median of 27 samples across three runs of nine. Each run
-discarded a warm-up.
+figure is the median of 27 samples after one warm-up. The fixture uses
+an RSA-2048 chain and a single local root. With 16 KiB writes, native
+signature verification reduced new-connection time from 46.83 ms to
+24.67 ms. Reused connections took 21.37 ms, previously 21.77 ms.
 
 Starting a fresh Perl process, running the packed `--check` and waiting
-for exit took **106.41 ms**. Including a verified 1 KiB loopback GET
-took **131.08 ms**. The transfer benchmark reports initialization
-separately so a long-running process can be compared across requests.
+for exit took **104.52 ms**. Including a verified 1 KiB loopback GET
+took **106.29 ms**. Each startup figure is the median of 15 samples.
+The transfer benchmark reports initialization separately so a long-running
+process can be compared across requests.
 
 For the earlier Unix and Windows comparisons, see the
 [measurements before removing the Perl implementations](https://github.com/skaji/perl-standalone-tls/blob/bff53c1/develop/native.md#measurements).
 
 ### Current image sizes
 
-The five libraries are unchanged. The image module is 147,585 bytes.
+The image module grew from 147,585 to 231,880 bytes.
 With Perl::Standalone::Native v0.1.0 and HTTP::Tiny at `47e7386`, the
-standalone example is 347,891 bytes.
+standalone example grew from 347,891 to 428,236 bytes.
 
 Before the rename, removing the Perl implementations reduced the standalone example from
 395,346 to 336,582 bytes, or from 188,617 to 172,137 bytes when packed
@@ -249,11 +253,11 @@ with `perl-gzip-script`. Sizes vary with the compiler, linker and revision.
 
 | Target | TLS library bytes | Compressed Base64 bytes including line breaks |
 | --- | ---: | ---: |
-| darwin-arm64 | 51,616 | 23,157 |
-| darwin-amd64 | 38,800 | 26,010 |
-| linux-arm64 | 66,592 | 31,846 |
-| linux-amd64 | 50,288 | 32,389 |
-| windows-amd64 | 47,616 | 31,019 |
+| darwin-arm64 | 69,792 | 36,863 |
+| darwin-amd64 | 60,952 | 41,783 |
+| linux-arm64 | 66,592 | 50,577 |
+| linux-amd64 | 78,960 | 51,060 |
+| windows-amd64 | 72,704 | 48,433 |
 
 ### Reproduce a run
 

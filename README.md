@@ -3,8 +3,8 @@
 Perl::Standalone::TLS is an experimental TLS 1.3 client for Perl. You can make
 verified HTTP/1.1 requests with a fork of HTTP::Tiny or wrap a connected
 TCP socket yourself. The client ships precompiled code for AES-GCM,
-ChaCha20-Poly1305 and X25519. It runs without a compiler, OpenSSL,
-IO::Socket::SSL or Net::SSLeay.
+ChaCha20-Poly1305, X25519, ECDSA verification and RSA public-key operations.
+It runs without a compiler, OpenSSL, IO::Socket::SSL or Net::SSLeay.
 
 **For experiments only.** Do not use this client to protect sensitive data.
 It has not had an independent security audit, cannot guarantee constant-time
@@ -26,7 +26,7 @@ or later and a current PEM bundle of trusted root certificates.
 The first connection loads the [bundled libraries](develop/native.md#initialization)
 and runs self-tests before sending ClientHello. An unsupported platform,
 a loading error or a failed self-test stops the connection. Later connections
-reuse the tested code. Perl handles the handshake, certificate verification
+reuse the tested code. Perl handles the handshake, certificate path validation
 and P-256 key exchange.
 
 ## Try it with HTTP::Tiny
@@ -120,21 +120,20 @@ a failed authentication with another backend or disables verification.
 
 ## Performance
 
-On an Apple M2, downloading 10 MiB over a reused connection took
-**1.3–1.5 times as long** as IO::Socket::SSL. On a new connection,
-including the TLS handshake and certificate verification, it took
-**2.1–2.8 times as long**.
+On an Apple M2, downloading 10 MiB took **1.3–1.5 times as long** as
+IO::Socket::SSL on both new and reused connections. New connections
+include the TLS handshake and RSA certificate verification.
 
 | Server writes | Connection | IO::Socket::SSL | Perl::Standalone::TLS |
 | --- | --- | ---: | ---: |
-| 4 KiB | New | 25.97 ms | 54.51 ms (2.1×) |
-| 4 KiB | Reused | 23.27 ms | 30.59 ms (1.3×) |
-| 16 KiB | New | 16.97 ms | 46.83 ms (2.8×) |
-| 16 KiB | Reused | 14.47 ms | 21.77 ms (1.5×) |
+| 4 KiB | New | 26.00 ms | 33.26 ms (1.28×) |
+| 4 KiB | Reused | 22.46 ms | 30.23 ms (1.35×) |
+| 16 KiB | New | 16.75 ms | 24.67 ms (1.47×) |
+| 16 KiB | Reused | 14.39 ms | 21.37 ms (1.49×) |
 
 Each time is the median of 27 [loopback downloads](develop/README.md#benchmark-tls-records-and-https)
 to a temporary file on macOS with Perl 5.44.0, AES-128-GCM and
-IO::Socket::SSL 2.099 as the reference. All timings exclude
+IO::Socket::SSL 2.100 as the reference. All timings exclude
 [one-time initialization](develop/native.md#measurements), which can
 dominate a single small request.
 

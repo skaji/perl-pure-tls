@@ -2,10 +2,11 @@
 
 [BearSSL](https://bearssl.org/) provides a small GCM implementation with
 separate CTR and GHASH backends. The same GCM code can use portable C or
-CPU instructions. BearSSL also provides ChaCha20-Poly1305 and X25519.
+CPU instructions. BearSSL also provides ChaCha20-Poly1305, X25519
+and the public-key operations used in signature verification.
 The [source list](sources.txt) identifies the files used by the build.
 The client needs neither a system copy of BearSSL nor OpenSSL. See the
-[X25519 notes](X25519.md) for key agreement and its separate upstream revision.
+[X25519 notes](X25519.md) for key agreement.
 
 ## AES-128-GCM and AES-256-GCM
 
@@ -43,6 +44,17 @@ keeps these bytes private, compares the entire 16-byte tag when opening
 and returns no plaintext on failure. It clears the scratch buffer on
 both success and failure.
 
+## Signature verification
+
+Perl parses DER and hashes the signed data. For ECDSA, the
+[adapter](verify.c) passes an uncompressed P-256 or P-384 point,
+fixed-width signature integers and a SHA-256 or SHA-384 digest to
+`br_ecdsa_i31_vrfy_raw`. P-256 key exchange stays in Perl.
+
+For RSA, `br_rsa_i31_public` applies the public key to the signature.
+Perl checks the resulting encoded message against the expected RSA-PSS
+or PKCS#1 v1.5 encoding.
+
 ## Sources and licenses
 
 * [BearSSL 0.6 archive](https://www.bearssl.org/bearssl-0.6.tar.gz),
@@ -57,6 +69,12 @@ both success and failure.
   from `src/inner.h` and `inc/bearssl_{aead,block,hash}.h`. They supply
   private byte copy and fill loops, compiler settings and CPU checks.
   See the [MIT notice](bearssl/LICENSE).
+* The signature verification sources come from `src/codec`, `src/int`,
+  `src/ec` and `src/rsa` at the same [BearSSL revision](https://www.bearssl.org/gitweb/?p=BearSSL;a=tree;hb=7bea48e5e850ab4cafbe68d3765cdaba13a86d6f)
+  as X25519, with trailing whitespace removed. These include
+  `ecdsa_i31_vrfy_raw.c`, `rsa_i31_pub.c` and `i31_modpow2.c`.
+  [verify.h](bearssl/verify.h) collects the required declarations and
+  helpers from the upstream headers.
 * [sse2neon at 2272251c](https://github.com/DLTcollab/sse2neon/blob/2272251cc3ad9cba8b8c47c4065811cfb396b802/sse2neon.h)
   supplies the basis for [neon.h](sse2neon/neon.h). This local adaptation
   maps only the intrinsics used by BearSSL to little-endian arm64,

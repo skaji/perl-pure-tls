@@ -8,7 +8,8 @@ NEXT
   - Support 64-bit Perl on Linux and macOS (amd64 and arm64) and
     64-bit Strawberry Perl on Windows (amd64).
   - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.
-  - Speed up P-256 and P-384 arithmetic and RSA verification.
+  - Use bundled BearSSL for ECDSA verification and RSA public-key
+    operations. Remove the runtime dependency on Math::BigInt.
   - Verify ECDSA P-256 and P-384 signatures and RSA-PSS certificate
     signatures, including mixed RSA and EC certificate paths.
   - Support P-256 key exchange, HelloRetryRequest and cookies.
