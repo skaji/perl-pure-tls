@@ -4,16 +4,18 @@ use experimental qw(lexical_subs signatures);
 
 use Getopt::Long qw(GetOptions);
 use HTTP::Tiny;
+use Perl::Pure::TLS;
 use Perl::Pure::TLS::Native;
 
-my ($native, $pure, $peer);
-die "Usage: $0 [--native | --pure] [--peer IP] https://host/path\n"
-    unless GetOptions('native' => \$native, 'pure' => \$pure, 'peer=s' => \$peer)
-        && !($native && $pure) && @ARGV == 1 && $ARGV[0] =~ m{\Ahttps://}i;
+my ($native, $pure, $peer, $check);
+die "Usage: $0 [--native | --pure] [--peer IP] [--check | https://host/path]\n"
+    unless GetOptions('native' => \$native, 'pure' => \$pure, 'peer=s' => \$peer, 'check' => \$check)
+        && !($native && $pure) && ($check ? !@ARGV : @ARGV == 1 && $ARGV[0] =~ m{\Ahttps://}i);
 die "Load the HTTP::Tiny fork first\n" unless HTTP::Tiny->can('SSL_backend');
 my $active = $pure ? 0 : $native ? Perl::Pure::TLS::Native->enable
                                  : Perl::Pure::TLS::Native->try_enable;
 say STDERR 'TLS records and X25519: ' . ($active ? 'native' : 'perl');
+exit if $check;
 
 my $http = HTTP::Tiny->new(
     SSL_backend => 'Perl::Pure::TLS', verify_SSL => 1, max_redirect => 0,

@@ -41,7 +41,7 @@ close $fh or die "Write guard: $!";
 my sub get ($mode, $url, $unsupported = 0) {
     my @options = $mode eq '--native' ? ("-I$guard", '-MCoreOnly') : ();
     @options = ("-I$guard", '-MCoreOnly=unsupported') if $unsupported;
-    my @args = ($mode ? ($mode) : (), '--peer', '127.0.0.1', $url);
+    my @args = ($mode ? ($mode) : (), defined($url) ? ('--peer', '127.0.0.1', $url) : '--check');
     # Send diagnostics to a file so they cannot block a large response.
     my $log = File::Temp->new;
     local %ENV = (PATH => $dir, TMPDIR => $dir, SSL_CERT_FILE => $server->ca_file);
@@ -60,6 +60,12 @@ my sub get ($mode, $url, $unsupported = 0) {
 }
 
 my $expected = pack('C*', 0 .. 255) x 256;
+{
+    my ($status, $body, $log) = get('--native', undef);
+    is $status, 0, 'standalone self-test succeeds' or diag $log;
+    is $body, '', 'no response body for the self-test';
+    is $server->requests, 0, 'self-test makes no HTTP request';
+}
 for my $mode ('--native', '--pure', '') {
     my $name = $mode || 'automatic';
     my $backend = $mode eq '--pure' ? 'perl' : 'native';
