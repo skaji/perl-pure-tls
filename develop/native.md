@@ -207,9 +207,8 @@ use a temporary file under `/tmp`. Select `'file'` before connecting if a
 sandbox terminates the process on `memfd_create`. Windows keeps the bridge
 and TLS DLLs in separate temporary directories while loaded. The loader
 removes the files on normal shutdown of the last interpreter using them.
-A digest catches packaging
-errors, but cannot establish trust in a binary. An incompatible ABI may
-crash the interpreter during initialization.
+A digest catches packaging errors, but cannot establish trust in a binary.
+An incompatible ABI may crash the interpreter during initialization.
 
 ## TLS integration
 
@@ -234,7 +233,7 @@ and stack usage.
 
 ## Measurements
 
-The comparison predates the Windows TLS image. It uses the
+The Unix comparison predates the Windows TLS image. It uses the
 [integrated bridge at 1375d5e](https://github.com/skaji/perl-pure-tls/tree/1375d5e)
 and the [shared bridge at 6bfed83](https://github.com/skaji/perl-pure-tls/tree/6bfed83).
 Each standalone script includes the same HTTP::Tiny fork and all four
@@ -301,6 +300,23 @@ once per interpreter.
 The four-target TLS image module shrank from 121,161 to 116,431 bytes.
 Including the separate Perl::Pure::Native runtime and its five bridge
 images increased the standalone example from 347,899 to 364,068 bytes.
+
+### Windows amd64
+
+A [Windows runner](https://github.com/skaji/github-actions-playground/actions/runs/52499501642/job/162417707467)
+with Strawberry Perl 5.42.0 and an AMD EPYC 9V45 ran the same 10 MiB
+loopback download using the five-target script packed on Linux. The
+benchmark used the checked-in DLL, verified each response and checked
+connection reuse. Each time is the median of 27 samples across three
+runs of nine, with a separate warm-up for each run. Native initialization
+took 55–71 ms per process and is excluded from the transfer times.
+
+| Server writes | Connection | Native | Pure Perl | Speedup |
+| --- | --- | ---: | ---: | ---: |
+| 4 KiB | New | 82.54 ms | 696.97 ms | 8.4× |
+| 4 KiB | Reused | 55.42 ms | 639.37 ms | 11.5× |
+| 16 KiB | New | 56.34 ms | 658.67 ms | 11.7× |
+| 16 KiB | Reused | 28.86 ms | 580.46 ms | 20.1× |
 
 ### Current image sizes
 

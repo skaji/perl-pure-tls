@@ -1243,3 +1243,29 @@ systems. The [measurements](native.md#measurements) compare it with
 the integrated bridge at `1375d5e`. The 10 MiB download times were within
 2% of each other. On macOS a second library load added about 25 ms at
 startup. Recheck short-lived clients when changing the loader or packer.
+
+## 2026-12-29 — Add Windows amd64 to the native TLS images
+
+The [Windows DLL](../lib/Perl/Pure/TLS/Native/Images.pm) uses the same
+`pptls_transform` entry point and the existing Perl::Pure::Native Windows
+bridge. Strawberry Perl still supplies Win32::API for entropy and Mozilla::CA
+for trust roots. No compiler or extra cryptographic library is needed on
+the client.
+
+Cross-built the 47,616-byte DLL with MinGW-w64 GCC 16-posix and binutils
+2.47 on Linux arm64. The linker omits the timestamp and uses a fixed
+preferred base so temporary build paths do not affect the output. Runtime
+relocation remains enabled. Two builds produced identical bytes. The
+[packaging script](embed-native.pl) preserved all four Unix images and
+both license notices.
+
+The checked-in DLL passed the native tests on 64-bit Strawberry Perl
+[5.24.4](https://github.com/skaji/perl-pure-tls/actions/runs/52499226975/job/162416558515)
+and [5.42.0](https://github.com/skaji/perl-pure-tls/actions/runs/52499226975/job/162416558686).
+The latter also rebuilt the DLL with MinGW-w64 GCC 15.2.0 and tested
+that build. The standalone tests cover verified loopback HTTPS, required
+and automatic native mode, fallback on an unsupported Perl ABI and cleanup
+of temporary files. The [Windows measurements](native.md#windows-amd64)
+use the same five-target script packed on Linux and macOS. Test future
+updates with both compilers and rerun the five-target bundle workflow
+when changing the image format.
