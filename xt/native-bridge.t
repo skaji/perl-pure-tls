@@ -28,6 +28,13 @@ for my $bad (['0' x 64, $data], [$digest, substr($data, 0, 20)]) {
 my ($path, $invoke);
 {
     no warnings 'redefine';
+    local *DynaLoader::dl_load_file = sub { $path = $_[0]; die "mapping prohibited\n" };
+    eval { $bridge->load('reverse', $images, 'file') };
+    like $@, qr/mapping prohibited/, 'dlopen failure propagates';
+    ok !-e $path, 'failed load removes temporary image';
+}
+{
+    no warnings 'redefine';
     my $load = \&DynaLoader::dl_load_file;
     local *DynaLoader::dl_load_file = sub {
         return $load->(@_) unless $_[0] =~ m{\A/tmp/};
@@ -39,11 +46,16 @@ my ($path, $invoke);
 }
 ok defined($path) && !-e $path, 'temporary image removed immediately';
 is $bridge->load('reverse', $images), $invoke, 'reuse installed operation';
-eval { $bridge->load('tls', $images) };
-like $@, qr/Missing bridge_v1_tls/, 'do not confuse operations';
 require Perl::Pure::TLS::Native::Images;
-my $receive = $bridge->load('tls', Perl::Pure::TLS::Native::Images::images());
-is $receive->('abc'), undef, 'no stale reverse image after failed symbol lookup';
+my $tls = Perl::Pure::TLS::Native::Images::images();
+eval { $bridge->load('reverse', $tls) };
+like $@, qr/Missing bridge_v1_reverse/, 'do not confuse operations';
+{
+    no warnings 'redefine';
+    local *DynaLoader::dl_load_file = sub { die "Unexpected second mapping" };
+    my $invoke_tls = $bridge->load('tls', $tls);
+    is $invoke_tls->('abc'), undef, 'correct image remains usable after failed lookup';
+}
 is $invoke->(''), '', 'empty output is distinct from failure';
 is $invoke->("abc\0\xff"), "\xff\0cba", 'binary bytes';
 is $invoke->('x' x 16386), undef, 'operation can decline input';
@@ -81,11 +93,4 @@ SKIP: {
     ok $_->join, 'cloned interpreter and localized buffers' for @workers;
 }
 
-{
-    no warnings 'redefine';
-    local *DynaLoader::dl_load_file = sub { $path = $_[0]; die "mapping prohibited\n" };
-    eval { $bridge->load('blocked', $images, 'file') };
-    like $@, qr/mapping prohibited/, 'dlopen failure propagates';
-    ok !-e $path, 'failed load removes temporary image';
-}
 done_testing;

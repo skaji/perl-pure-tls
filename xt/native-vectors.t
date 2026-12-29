@@ -10,7 +10,7 @@ plan skip_all => 'Set PURE_TLS_TEST_NATIVE=1 to repeat vectors against the embed
 
 Perl::Pure::TLS::Native->enable;
 local $ENV{EXTENDED_TESTING} = 1;
-for my $test (qw(x25519 record)) {
+for my $test (qw(x25519 record retry loopback)) {
     subtest $test => sub {
         my $result = do "./t/$test.t";
         die $@ if $@;

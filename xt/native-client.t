@@ -24,6 +24,10 @@ ok !exists $INC{'Perl/Pure/TLS/Native/Bridge.pm'}, 'no loader on the default pat
     eval { Perl::Pure::TLS::Native->enable };
     like $@, qr/load failed/, 'explicit initialization fails visibly';
     is cipher_suite(0x1301), $aes, 'unavailable accelerator leaves Perl enabled';
+    local *Perl::Pure::TLS::Native::Crypto::new = sub { bless {}, $_[0] };
+    local *Perl::Pure::TLS::Native::Crypto::self_test = sub { die "self-test failed\n" };
+    ok !Perl::Pure::TLS::Native->try_enable, 'failed self-test makes the accelerator unavailable';
+    ok !Perl::Pure::TLS::Native::backend(), 'never publish a partially initialized backend';
 }
 
 unless ($ENV{PURE_TLS_TEST_NATIVE}) {
@@ -32,6 +36,9 @@ unless ($ENV{PURE_TLS_TEST_NATIVE}) {
 }
 
 ok(Perl::Pure::TLS::Native->enable, 'load and self-test the accelerator');
+my $active = Perl::Pure::TLS::Native::backend();
+ok(Perl::Pure::TLS::Native->try_enable, 'repeated initialization succeeds');
+is Perl::Pure::TLS::Native::backend(), $active, 'reuse the tested backend';
 for my $pure ($aes, $aes256) {
     my $native = cipher_suite($pure->{id});
     isnt $native->{open}, $pure->{open}, 'accelerated receiver';

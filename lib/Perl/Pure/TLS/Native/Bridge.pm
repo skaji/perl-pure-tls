@@ -37,7 +37,12 @@ my sub write_image ($fh, $bytes) {
     }
 }
 
-my @descriptors;
+my sub loader_error () {
+    my $error = DynaLoader::dl_error() // 'unknown loader error';
+    $error =~ s/\0+\z//;
+    return $error;
+}
+
 my sub load_memfd ($bytes) {
     require Perl::Pure::TLS::Native::Memfd;
     my $fh = Perl::Pure::TLS::Native::Memfd::create() or return;
@@ -45,9 +50,7 @@ my sub load_memfd ($bytes) {
     return unless Perl::Pure::TLS::Native::Memfd::seal($fh);
     my $path = '/proc/self/fd/' . fileno $fh;
     my $lib = DynaLoader::dl_load_file($path, 0) or return;
-    # dlopen can cache this pathname even if symbol lookup later fails.
-    push @descriptors, $fh;
-    return { lib => $lib, path => $path };
+    return { lib => $lib, path => $path, fh => $fh };
 }
 
 my sub load_file ($bytes) {
@@ -60,7 +63,7 @@ my sub load_file ($bytes) {
     my $fh = File::Temp->new(DIR => '/tmp', UNLINK => 1);
     write_image($fh, $bytes);
     my $path = $fh->filename;
-    my $lib = DynaLoader::dl_load_file($path, 0) or die "Load native image: " . DynaLoader::dl_error();
+    my $lib = DynaLoader::dl_load_file($path, 0) or die "Load native image: " . loader_error();
     # File::Temp removes the file when the handle leaves scope, also on errors.
     return { lib => $lib, path => $path };
 }
@@ -71,17 +74,7 @@ sub _collect ($bytes) {
     $input = $bytes;
 }
 
-# Only pass trusted images built into the application. The digest catches
-# packaging errors and identifies a loaded image. It cannot establish trust.
-my %loaded;
-sub load ($class, $operation, $images, $mode = 'auto') {
-    die "Invalid native operation" unless $operation =~ /\A[a-z][a-z0-9_]*\z/;
-    die "Unknown native loader" unless $mode eq 'auto' || $mode eq 'file';
-    my $target = target();
-    my $image = $images->{$target} or die "No native image for $target";
-    my ($digest, $encoded) = $image->@*;
-    my $id = $operation . '_' . $digest;
-    return $loaded{$id}{call} if $loaded{$id};
+my sub load_image ($digest, $encoded, $mode) {
     my $compressed = decode_base64($encoded);
     my $stream = Compress::Raw::Zlib::Inflate->new or die "Cannot initialize native image decompressor";
     my $bytes = '';
@@ -93,20 +86,34 @@ sub load ($class, $operation, $images, $mode = 'auto') {
         local $@;
         $handle = eval { load_memfd($bytes) };
     }
-    $handle //= load_file($bytes);
+    return $handle // load_file($bytes);
+}
+
+# Only pass trusted images built into the application. The digest catches
+# packaging errors and identifies a loaded image. It cannot establish trust.
+my %loaded;
+sub load ($class, $operation, $images, $mode = 'auto') {
+    die "Invalid native operation" unless $operation =~ /\A[a-z][a-z0-9_]*\z/;
+    die "Unknown native loader" unless $mode eq 'auto' || $mode eq 'file';
+    my $target = target();
+    my $image = $images->{$target} or die "No native image for $target";
+    my ($digest, $encoded) = $image->@*;
+    # Retain each mapping and its fd even if symbol lookup fails. dlopen
+    # can cache /proc/self/fd/N by name after that descriptor is recycled.
+    my $handle = $loaded{$digest} //= load_image($digest, $encoded, $mode);
+    return $handle->{calls}{$operation} if $handle->{calls}{$operation};
+    my $id = $operation . '_' . $digest;
     my $symbol = "bridge_v1_${operation}_" . ($Config{usemultiplicity} ? 'multi' : 'single');
     $symbol .= '_wide' if $^V ge v5.40.0;
     my $addr = DynaLoader::dl_find_symbol($handle->{lib}, $symbol)
-        or die "Missing $symbol: " . DynaLoader::dl_error();
+        or die "Missing $symbol: " . loader_error();
     my $invoke = DynaLoader::dl_install_xsub(__PACKAGE__ . "::_invoke_$id", $addr, $handle->{path})
         or die "Cannot register $symbol";
-    $handle->{call} = sub ($bytes) {
+    return $handle->{calls}{$operation} = sub ($bytes) {
         local ($input, $output);
         $invoke->($bytes);
         return $output;
     };
-    $loaded{$id} = $handle;
-    return $handle->{call};
 }
 
 1;
