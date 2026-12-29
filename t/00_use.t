@@ -5,6 +5,7 @@ use experimental qw(lexical_subs signatures);
 use Test::More;
 use Perl::Standalone::TLS;
 
+ok !exists $INC{'Math/BigInt.pm'}, 'loading TLS does not require Math::BigInt';
 can_ok 'Perl::Standalone::TLS', qw(connect ca_file version cipher_suite read write pending eof shutdown reusable timeout);
 ok !$INC{'IO/Socket/SSL.pm'} && !$INC{'Net/SSLeay.pm'}, 'load without an external TLS library';
 {

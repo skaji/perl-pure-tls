@@ -6,7 +6,6 @@ package Perl::Standalone::TLS::RSA;
 
 use experimental qw(bitwise);
 use Digest::SHA qw(sha256 sha384 sha512);
-use Math::BigInt;
 use Perl::Standalone::TLS::DER;
 
 # Parse the RSAPublicKey inside the subjectPublicKey BIT STRING. Store n
@@ -173,6 +172,8 @@ my sub recover ($key, $signature, $length) {
     return recover_65537($key, $signature, $length) if ~0 > 0xffffffff && $key->{e} == 65537;
     # Public-key operations require exact integers even if the application
     # has set process-wide rounding options.
+    require Math::BigInt;
+    no warnings "once";
     local ($Math::BigInt::accuracy, $Math::BigInt::precision);
     my $s = Math::BigInt->from_hex('0x' . unpack('H*', $signature));
     my $n = Math::BigInt->from_hex('0x' . unpack('H*', $key->{n}));

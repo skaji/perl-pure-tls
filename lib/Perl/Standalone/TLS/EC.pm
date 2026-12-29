@@ -5,7 +5,6 @@ use experimental qw(lexical_subs signatures);
 package Perl::Standalone::TLS::EC;
 
 use Digest::SHA qw(sha256 sha384);
-use Math::BigInt;
 use POSIX qw(floor);
 use Perl::Standalone::TLS::DER;
 use Perl::Standalone::TLS::Random ();
@@ -258,6 +257,8 @@ sub verify ($key, $hash, $message, $signature) {
     check_bytes($hash, $message, $signature);
     # Honor the exact integer operations even if the caller sets global
     # rounding for Math::BigInt elsewhere in the application.
+    require Math::BigInt;
+    no warnings "once";
     local $Math::BigInt::accuracy;
     local $Math::BigInt::precision;
     my $c = $curve{$key->{curve}};
