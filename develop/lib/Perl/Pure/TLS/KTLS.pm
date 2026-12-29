@@ -4,12 +4,11 @@ use experimental qw(lexical_subs signatures);
 
 package Perl::Pure::TLS::KTLS;
 
-# Experimental receive-only Linux kTLS. The handshake, certificate
-# verification, all writes and post-handshake state remain in Perl.
+# Experimental receive-only Linux kTLS. The client still handles
+# the handshake, certificate verification, writes and post-handshake state.
 use parent 'Perl::Pure::TLS';
 use Config;
 use Errno qw(EAGAIN EINTR EWOULDBLOCK);
-use Perl::Pure::TLS::KeySchedule qw(expand_label);
 
 # Linux UAPI linux/tcp.h, linux/tls.h, asm/socket.h and asm/unistd.h.
 use constant {
@@ -31,8 +30,7 @@ my sub install ($self, $reader) {
     my $id = $reader->{suite}{id};
     my $algorithm = $cipher{$id} // die "Unsupported kTLS cipher suite";
     die "TLS record sequence exhausted" if $reader->{high} > 0xffffffff;
-    my $key = expand_label($reader->{secret}, 'key', '', $reader->{suite}{key_size});
-    my $iv = $reader->{iv};
+    my ($key, $iv) = $reader->@{qw(key iv)};
     # Linux uses native unsigned shorts, then a byte string containing
     # the IV, key, salt and next big-endian sequence number. For AES the
     # first four bytes of the TLS 1.3 static IV occupy the salt field.
