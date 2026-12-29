@@ -89,7 +89,7 @@ meaning. Use the instance method to check the selected backend.
 
 ### Record performance
 
-The [native backend](native.md) includes four prebuilt images for record
+The [native backend](native.md) includes five prebuilt images for record
 protection in all three suites and X25519. Perl::Pure::Native provides
 the bridge and the packaging CLI. The first connection uses Perl if the
 module is missing or native initialization fails. Applications can require

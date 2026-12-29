@@ -1,7 +1,8 @@
 # Native acceleration for a fatpacked TLS client
 
 The [example](../eg/native-get.pl) can ship as one Perl script with
-prebuilt images for Linux and macOS on amd64 and arm64. It uses the
+prebuilt images for Linux and macOS on amd64 and arm64, and for 64-bit
+Strawberry Perl on Windows amd64. It uses the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
 TLS client as the [regular example](../eg/get.pl). The standalone script
 includes [Perl::Pure::Native](https://github.com/skaji/perl-pure-native).
@@ -16,7 +17,7 @@ Do not use it to protect sensitive data.
 
 | Priority | Goal |
 | --- | --- |
-| Must | Require only Perl core modules from the user's environment. |
+| Must | Use only core modules on Unix and modules supplied by Strawberry Perl on Windows. |
 | Must | Work without OpenSSL. |
 | Must | Require no compiler on the user's machine. |
 | Must | Run without an installation step. |
@@ -49,7 +50,7 @@ Perl if initialization failed. A record authentication error is always fatal.
 
 ## Pack the checked-in images
 
-The [image module](../lib/Perl/Pure/TLS/Native/Images.pm) contains all four
+The [image module](../lib/Perl/Pure/TLS/Native/Images.pm) contains all five
 targets. The default packer uses this module even when a previous build
 is present. The packer needs Perl::Pure::Native at build time. To use
 a local checkout, set `PERL5LIB` to its `lib` directory. Set `http` to
@@ -65,12 +66,12 @@ perl native-build/native-get.pl --native --check
 To test the checked-in backend without packing a script, run
 `perl -Ilib -I"$http" eg/native-get.pl --native --check`.
 
-## Rebuild all four targets with GitHub Actions
+## Rebuild all five targets with GitHub Actions
 
 For a trusted revision, run [CI](../.github/workflows/ci.yaml) manually
 with `native_bundle` selected. Each native runner builds and tests its own
-images. A single job then packages them with the pinned HTTP::Tiny fork.
-All four runners check the SHA-256 of that same script, run its startup
+library. A single job then packages them with the pinned HTTP::Tiny fork.
+All five runners check the SHA-256 of that same script, run its startup
 self-test and exercise verified HTTPS against the loopback fixture.
 
 ```sh
@@ -107,15 +108,24 @@ perl native-build/native-get.pl --native --check
 PURE_TLS_TEST_NATIVE=1 prove -Inative-build/lib -Ilib -I"$http" -r t xt
 ```
 
-For all four targets, run `perl develop/build-native.pl arm64` and
-`perl develop/build-native.pl amd64` on **each** OS at the same revision.
+To rebuild the full set, run `perl develop/build-native.pl arm64` and
+`perl develop/build-native.pl amd64` on both macOS and Linux at the same revision.
 The macOS build uses Apple Clang with a macOS 11 deployment target.
 Linux cross-builds expect `aarch64-linux-gnu-` or `x86_64-linux-gnu-`
-GCC and binutils. Bring the four `native-build/tls-*` files together
-under one `native-build/` directory, then run the following commands.
+GCC and binutils.
+
+Build the Windows DLL with `perl develop/build-native.pl` on Windows
+using a recent 64-bit Strawberry Perl with MinGW-w64 GCC and `objdump`.
+Alternatively, run `perl develop/build-native.pl windows-amd64` on Unix
+with `x86_64-w64-mingw32-gcc` and `x86_64-w64-mingw32-objdump` on `PATH`.
+The DLL links the stack probe from libgcc and imports no DLLs. The
+compiler is only needed to rebuild the image.
+
+Collect the five `native-build/tls-*` files in one `native-build/`
+directory and package them together.
 
 ```sh
-perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64
+perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64
 perl develop/fatpack-native.pl --use-build "$http" >native-build/native-get.pl
 ```
 
@@ -131,7 +141,8 @@ perl-pure-native --module Perl::Pure::TLS::Native::Images \
     --image darwin-arm64=native-build/tls-darwin-arm64 \
     --image darwin-amd64=native-build/tls-darwin-amd64 \
     --image linux-arm64=native-build/tls-linux-arm64 \
-    --image linux-amd64=native-build/tls-linux-amd64
+    --image linux-amd64=native-build/tls-linux-amd64 \
+    --image windows-amd64=native-build/tls-windows-amd64
 ```
 
 The CLI checks each binary's format and CPU, compresses and encodes it
@@ -141,7 +152,7 @@ sse2neon notices travel with the generated images. The [packer](fatpack-native.p
 combines the TLS modules, the selected `Images.pm`, the Perl::Pure::Native
 runtime, the fork's `HTTP/Tiny.pm` and the entry script.
 It adds an `@INC` hook that opens each bundled module from memory.
-To update the tracked module, copy the verified four-target
+To update the tracked module, copy the verified five-target
 `native-build/lib/Perl/Pure/TLS/Native/Images.pm` to
 `lib/Perl/Pure/TLS/Native/Images.pm` and run `prove -l xt/embedded-images.t`.
 The distribution archive excludes the native sources and development tools.
@@ -193,7 +204,10 @@ bridge fails the startup self-test even for a small record.
 
 Linux tries a sealed anonymous file first. macOS and the Linux fallback
 use a temporary file under `/tmp`. Select `'file'` before connecting if a
-sandbox terminates the process on `memfd_create`. A digest catches packaging
+sandbox terminates the process on `memfd_create`. Windows keeps the bridge
+and TLS DLLs in separate temporary directories while loaded. The loader
+removes the files on normal shutdown of the last interpreter using them.
+A digest catches packaging
 errors, but cannot establish trust in a binary. An incompatible ABI may
 crash the interpreter during initialization.
 
@@ -220,9 +234,11 @@ and stack usage.
 
 ## Measurements
 
-The comparison uses the [integrated bridge at 1375d5e](https://github.com/skaji/perl-pure-tls/tree/1375d5e)
-and the shared Perl::Pure::Native bridge. Each standalone script includes
-the same HTTP::Tiny fork and all four TLS targets. Both ran on an Apple M2
+The comparison predates the Windows TLS image. It uses the
+[integrated bridge at 1375d5e](https://github.com/skaji/perl-pure-tls/tree/1375d5e)
+and the [shared bridge at 6bfed83](https://github.com/skaji/perl-pure-tls/tree/6bfed83).
+Each standalone script includes the same HTTP::Tiny fork and all four
+Unix TLS targets. Both ran on an Apple M2
 with Perl 5.44.0 on macOS and Perl 5.42.3 in an arm64 Linux container.
 Each cell is a median of 27 samples across three runs of nine. Each run
 discarded a warm-up and the order of the two versions alternated.
@@ -265,7 +281,7 @@ took 2.3 µs with the integrated bridge and 2.7 µs with the shared one.
 
 Each sample launches Perl, runs the packed script with `--check` or a
 single verified 1 KiB GET and waits for the process to exit. The pure
-Perl column uses the current script with `--pure`. Times are in milliseconds.
+Perl column uses the shared bridge script with `--pure`. Times are in milliseconds.
 
 | System | Work | Integrated | Shared | Pure Perl |
 | --- | --- | ---: | ---: | ---: |
@@ -285,6 +301,11 @@ once per interpreter.
 The four-target TLS image module shrank from 121,161 to 116,431 bytes.
 Including the separate Perl::Pure::Native runtime and its five bridge
 images increased the standalone example from 347,899 to 364,068 bytes.
+
+### Current image sizes
+
+Adding Windows amd64 brings the TLS image module to 147,573 bytes and the
+standalone example to 395,346 bytes. The four Unix libraries are unchanged.
 These sizes vary with compiler, linker and revision.
 
 | Target | TLS library bytes | Compressed Base64 bytes including line breaks |
@@ -293,6 +314,7 @@ These sizes vary with compiler, linker and revision.
 | darwin-amd64 | 38,800 | 26,010 |
 | linux-arm64 | 66,592 | 31,846 |
 | linux-amd64 | 50,288 | 32,389 |
+| windows-amd64 | 47,616 | 31,019 |
 
 ### Reproduce a run
 

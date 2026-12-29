@@ -25,11 +25,14 @@ certificates (a CA bundle).
 
 Install [Perl::Pure::Native](https://github.com/skaji/perl-pure-native)
 v0.0.1 or later to use the [bundled native code](develop/native.md) for
-AES-GCM, ChaCha20-Poly1305 and X25519 on Linux and macOS (amd64 and arm64).
+AES-GCM, ChaCha20-Poly1305 and X25519 on Linux and macOS (amd64 and arm64)
+or with 64-bit Strawberry Perl on Windows (amd64).
 The first connection tries this backend automatically. If the module is
 absent, loading fails or a startup self-test fails, the client uses Perl.
 The choice is made once per interpreter. Linux tries an anonymous memory
 file first. macOS and the Linux fallback use a temporary file under `/tmp`.
+On Windows the loader writes the bridge and TLS DLLs to temporary
+directories and removes them on normal interpreter shutdown.
 
 To override the default, choose one of these calls before connecting.
 

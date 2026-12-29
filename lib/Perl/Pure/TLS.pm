@@ -223,7 +223,8 @@ may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
 
 Install L<Perl::Pure::Native> v0.0.1 or later to use the bundled native
 AES-GCM, ChaCha20-Poly1305 and X25519 implementation. It supports
-compatible 64-bit Perls on Linux and macOS on amd64 and arm64.
+compatible 64-bit Perls on Linux and macOS (amd64 and arm64) and
+64-bit Strawberry Perl on Windows (amd64).
 The first connection tries this backend automatically. If the module
 is absent, loading fails or a startup self-test fails, the client uses
 Perl. It remembers the choice for this interpreter. Loading this module
@@ -242,7 +243,9 @@ Existing connections keep their backend, including during a handshake.
 An authentication error is always fatal.
 
 Linux tries an anonymous memory file first. macOS and the Linux fallback
-load a temporary file under F</tmp>. Call C<disable> before the first
+load a temporary file under F</tmp>. Windows keeps the bridge and TLS
+DLLs in temporary directories until interpreter shutdown.
+Call C<disable> before the first
 connection to avoid loading the bundled code. Disabling later leaves
 already loaded code mapped.
 

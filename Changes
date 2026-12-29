@@ -1,6 +1,8 @@
 Revision history for Perl-Pure-TLS
 
 NEXT
+  - Include a Windows amd64 DLL for native acceleration on 64-bit
+    Strawberry Perl.
   - Use optional Perl::Pure::Native v0.0.1 to load the bundled AES-GCM,
     ChaCha20-Poly1305 and X25519 code. Try it on the first connection
     and use Perl if initialization fails. Support explicit enable

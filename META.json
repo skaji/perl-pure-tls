@@ -15,7 +15,7 @@
    "name" : "Perl-Pure-TLS",
    "optional_features" : {
       "native" : {
-         "description" : "Load optional embedded native images on Linux and macOS",
+         "description" : "Load optional embedded native images on Linux, macOS and Windows amd64",
          "prereqs" : {
             "runtime" : {
                "requires" : {
