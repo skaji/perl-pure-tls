@@ -64,8 +64,22 @@ my sub fold ($x, $n, $i, $v) {
     }
 }
 
+# Coefficients fit signed 64-bit integers. The fast carry also
+# requires arithmetic right shift to round negative values down.
+use constant WIDE => ~0 > 0xffffffff;
+use constant SIGNED_SHIFT => do { use integer; (-1 >> 16) == -1 };
+
 my sub carry ($x) {
     my $c = 0;
+    if (WIDE && SIGNED_SHIFT) {
+        use integer;
+        for my $v ($x->@*) {
+            $v += $c;
+            $c = $v >> 16;
+            $v &= 65535;
+        }
+        return $c;
+    }
     for my $v ($x->@*) {
         $v += $c;
         $c = floor($v / 65536);
@@ -93,9 +107,11 @@ my sub mul ($x, $y) {
     # and apply each fold below with all positive signs.
     my $n = $x->@*;
     my @z = (0) x (2 * $n - 1);
-    for my $i (0 .. $n - 1) {
-        my $v = $x->[$i];
-        $z[$i + $_] += $v * $y->[$_] for 0 .. $n - 1;
+    use if WIDE, 'integer';
+    my $row = 0;
+    for my $v ($x->@*) {
+        my $j = $row++;
+        $z[$j++] += $v * $_ for $y->@*;
     }
     for (my $i = $n - 2; $i >= 0; --$i) {
         fold(\@z, $n, $i, $z[$n + $i]);
