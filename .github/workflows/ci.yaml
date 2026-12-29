@@ -259,7 +259,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
           if ($LASTEXITCODE) { exit 1 }
-          prove -Inative-build/lib -Ilib -r xt
+          prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r xt
       - uses: actions/upload-artifact@v7
         if: inputs.native_bundle && matrix.perl == 'runner'
         with:
