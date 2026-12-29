@@ -8,4 +8,4 @@ example/ export-ignore
 maint/ export-ignore
 xt/ export-ignore
 develop/ export-ignore
-native/ export-ignore
+/native/ export-ignore

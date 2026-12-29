@@ -1192,3 +1192,8 @@ packed script passed verified loopback requests on Linux arm64. The first
 manual bundle run had passed the digest and startup checks on both Mac
 runners but lacked Go for the HTTPS fixture. The native jobs now set up Go
 on macOS and exercise both the checked-in images and fresh builds.
+
+Anchor the archive exclusion for `/native/` at the repository root. With
+`core.ignorecase=true`, the old pattern also removed the Perl modules in
+`lib/Perl/Pure/TLS/Native/`. Both values of `core.ignorecase` now produce
+the same distribution files, including the four images.
