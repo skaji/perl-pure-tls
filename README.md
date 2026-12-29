@@ -34,16 +34,13 @@ git clone https://github.com/skaji/HTTP-Tiny.git
 perl -Iperl-pure-tls/lib -IHTTP-Tiny/lib perl-pure-tls/eg/get.pl
 ```
 
-The [example](eg/get.pl) sends a GET request to GitHub and Google without
-following redirects. A successful run can look like this.
+The [example](eg/get.pl) sends an HTTPS GET request to each host and
+prints the response status. A successful run can look like this.
 
 ```text
 github.com 200 OK
-google.com 301 Moved Permanently
+www.google.com 200 OK
 ```
-
-Both servers passed certificate verification in this example. Google's
-`301` asks the client to visit a different URL. Actual responses can change.
 
 ## Use it in a program
 
@@ -58,9 +55,8 @@ use HTTP::Tiny;
 die "Need the skaji/HTTP-Tiny fork\n" unless HTTP::Tiny->can('SSL_backend');
 
 my $http = HTTP::Tiny->new(
-    SSL_backend  => 'Perl::Pure::TLS',
-    verify_SSL   => 1,
-    max_redirect => 0,
+    SSL_backend => 'Perl::Pure::TLS',
+    verify_SSL  => 1,
 );
 my $res = $http->get('https://github.com/');
 die $res->{content} if $res->{status} == 599;

@@ -8,12 +8,11 @@ die "Load the skaji/HTTP-Tiny fork with -I before running this example\n"
     unless HTTP::Tiny->can('SSL_backend');
 
 my $http = HTTP::Tiny->new(
-    SSL_backend  => 'Perl::Pure::TLS',
-    verify_SSL   => 1,
-    max_redirect => 0,
+    SSL_backend => 'Perl::Pure::TLS',
+    verify_SSL  => 1,
 );
 
-for my $host (qw(github.com google.com)) {
+for my $host (qw(github.com www.google.com)) {
     my $res = $http->get("https://$host/");
     die "GET https://$host/ failed: $res->{content}\n" if $res->{status} == 599;
     say "$host $res->{status} $res->{reason}";
