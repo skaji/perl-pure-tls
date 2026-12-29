@@ -52,7 +52,8 @@ for my $case (
 for my $id (0x1301, 0x1302) {
     my $suite = cipher_suite($id);
     for my $length (1024, 1025, 2049, 4096, 4097) {
-        my ($in, $out) = map { $record->new('k' x ($suite->{bits} / 8), $suite) } 1 .. 2;
+        my $secret = pack('n', $length) x ($suite->{bits} / 16);
+        my ($in, $out) = map { $record->new($secret, $suite) } 1 .. 2;
         $in->{seq} = $out->{seq} = 0xfffc;
         my @data = map { chr($_) x $length } 1 .. 8;
         my $wire = join '', map { $out->seal(23, $_) } @data;
@@ -89,6 +90,16 @@ for my $i (0 .. 7) {
     is $client->pending, 0, 'discard all buffered plaintext';
     eval { $client->feed($wire) };
     like $@, qr/connection failed/, 'cannot reuse a failed connection';
+}
+
+# A different header in the second half must leave that half untouched.
+for my $i (4 .. 7) {
+    my $mixed = $wire;
+    substr($mixed, $i * $stride + 3, 2) = pack('n', $size + 18);
+    my $in = $record->new('r' x 32);
+    my ($used, $body) = $in->_open_batch($mixed, $size + 17);
+    ok $used == 4 * $stride && $in->{seq} == 4 && length($body) == 4 * $size,
+        "stop after four records if header $i differs";
 }
 
 my $client = connected();
