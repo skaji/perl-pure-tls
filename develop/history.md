@@ -1298,3 +1298,17 @@ included. See [startup and size](native.md#measurements) and the
 [download benchmark](../README.md#performance). A fresh process still
 pays for two library loads. Include this cost when evaluating small
 transfers and repeat the standalone tests when changing the loader.
+
+## 2026-12-29 — Install Perl::Pure::Native from CPAN
+
+CI and the development instructions now use cpm to install the runtime
+dependencies declared in `META.json`. The [first CPAN release](https://metacpan.org/release/SKAJI/Perl-Pure-Native-v0.0.1)
+provides both the loader and the CLI. The HTTP::Tiny fork still supplies
+the `SSL_backend` option.
+
+The offline TLS and HTTP::Tiny suites passed with the checked-in images
+on macOS arm64 (Perl 5.24, 5.34 and 5.44) and Linux arm64 (Perl 5.42).
+The TLS suite also passed with rebuilt host images. Packaging all five
+existing binaries with the CPAN CLI reproduced `Images.pm` byte for byte.
+Installing the TLS archive into an empty prefix fetched Native v0.0.1
+from CPAN. Repeat the packaging check when updating the CLI or images.

@@ -5,7 +5,7 @@ prebuilt images for Linux and macOS on amd64 and arm64, and for 64-bit
 Strawberry Perl on Windows amd64. It uses the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
 TLS client as the [regular example](../eg/get.pl). The standalone script
-includes [Perl::Pure::Native](https://github.com/skaji/perl-pure-native).
+includes [Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native).
 The library requires Perl::Pure::Native v0.0.1 or later on the module
 search path. The script supplies its own copy.
 
@@ -48,14 +48,13 @@ Failure exits with a nonzero status.
 
 The [image module](../lib/Perl/Pure/TLS/Native/Images.pm) contains all five
 targets. The default packer uses this module even when a previous build
-is present. The packer needs Perl::Pure::Native at build time. To use
-a local checkout, set `PERL5LIB` to its `lib` directory. Set `http` to
-the HTTP::Tiny fork's `lib` directory.
+is present. The packer reads Perl::Pure::Native from the CPAN installation.
+Set `http` to the HTTP::Tiny fork's `lib` directory.
 
 ```sh
 http=../HTTP-Tiny/lib
-export PERL5LIB="$PWD/../perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}"
-mkdir -p native-build
+cpm install -L native-build/deps --top-level-phase runtime
+export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 perl develop/fatpack-native.pl "$http" >native-build/native-get.pl
 perl native-build/native-get.pl --check
 ```
@@ -86,15 +85,15 @@ and does not authenticate the build environment.
 ## Rebuild from source
 
 Use a trusted checkout on a build machine with Perl, a C compiler, the
-platform linker and inspection tools. Install Perl::Pure::Native and put
-its `perl-pure-native` command on `PATH`. The example below installs it
-from a sibling checkout. Go 1.18 or later runs the offline HTTPS fixture.
-Use `--use-build` and put `native-build/lib` first on the module path to
-test a new image without overwriting the checked-in set.
+platform linker and inspection tools. Install Perl::Pure::Native from CPAN
+and put its `perl-pure-native` command on `PATH`. Go 1.18 or later runs
+the offline HTTPS fixture. Use `--use-build` and put `native-build/lib`
+first on the module path to test a new image without overwriting the
+checked-in set.
 
 ```sh
 http=../HTTP-Tiny/lib
-cpm install -L native-build/deps ../perl-pure-native
+cpm install -L native-build/deps --top-level-phase runtime
 export PATH="$PWD/native-build/deps/bin:$PATH"
 export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 perl develop/build-native.pl
@@ -179,7 +178,7 @@ same library. Record authentication failures end the connection.
 
 ## Shared byte bridge
 
-[Perl::Pure::Native](https://github.com/skaji/perl-pure-native) owns the
+[Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native) owns the
 Perl ABI checks, image verification, loading and XSUB. The TLS libraries
 contain no Perl symbols. The [Perl adapter](../lib/Perl/Pure/TLS/Native.pm)
 loads one library and binds a single [C function](../native/tls.c).

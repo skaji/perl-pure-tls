@@ -19,7 +19,8 @@ on:
         default: false
 
 env:
-  PURE_NATIVE_REF: e05d7346c259d7e80144dc42b84b44852ab9c1f5
+  CPM_URL: https://github.com/skaji/cpm/releases/download/v1.1.7/cpm
+  CPM_SHA256: 7375479d039ed1fc97e79e6a333b72e5536247d6fd52ca7e2aac16b0142da959
   HTTP_TINY_REF: 69445370b8271a617b367d2aec79ccc167d3f8c0
 
 jobs:
@@ -41,19 +42,15 @@ jobs:
           ref: ${{ env.HTTP_TINY_REF }}
           path: http-tiny
           persist-credentials: false
-      - &native-checkout
-        uses: actions/checkout@v7
-        with:
-          repository: skaji/perl-pure-native
-          ref: ${{ env.PURE_NATIVE_REF }}
-          path: perl-pure-native
-          persist-credentials: false
-      - &native-env
-        name: Use the pinned Perl::Pure::Native runtime and CLI
+      - &install-native
+        name: Install Perl::Pure::Native from CPAN
         run: |
-          chmod +x perl-pure-native/script/perl-pure-native
-          echo "$GITHUB_WORKSPACE/perl-pure-native/script" >> "$GITHUB_PATH"
-          echo "PERL5LIB=$GITHUB_WORKSPACE/perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 "$CPM_URL" -o "$RUNNER_TEMP/cpm"
+          echo "$CPM_SHA256  $RUNNER_TEMP/cpm" | shasum -a 256 -c -
+          "${PERL_BIN:-perl}" "$RUNNER_TEMP/cpm" install -L "$RUNNER_TEMP/deps" \
+            --top-level-phase runtime --test --show-build-log-on-failure
+          echo "$RUNNER_TEMP/deps/bin" >> "$GITHUB_PATH"
+          echo "PERL5LIB=$RUNNER_TEMP/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}" >> "$GITHUB_ENV"
       - name: Test the bundled TLS images and HTTP adapter
         run: |
           go version
@@ -69,6 +66,7 @@ jobs:
 
   test-native:
     env:
+      PERL_BIN: /usr/bin/perl
       PURE_TLS_FIXTURE: native-build/fixture
     strategy:
       fail-fast: false
@@ -88,8 +86,7 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - *native-checkout
-      - *native-env
+      - *install-native
       - name: Test the checked-in images with system Perl
         run: |
           /usr/bin/perl -V:version -V:archname
@@ -128,8 +125,7 @@ jobs:
           ref: ${{ env.HTTP_TINY_REF }}
           path: http-tiny
           persist-credentials: false
-      - *native-checkout
-      - *native-env
+      - *install-native
       - uses: actions/download-artifact@v8
         with:
           pattern: images-*
@@ -212,12 +208,18 @@ jobs:
         with:
           distribution: strawberry
           perl-version: ${{ matrix.perl }}
-      - *native-checkout
-      # Replace actions-setup-perl's Mozilla::CA with Strawberry Perl's own modules.
+      - name: Install Perl::Pure::Native from CPAN
+        run: |
+          curl.exe -fsSL --retry 3 $env:CPM_URL -o "$env:RUNNER_TEMP/cpm"
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash "$env:RUNNER_TEMP/cpm").Hash -ne $env:CPM_SHA256) { throw "Invalid cpm digest" }
+          perl "$env:RUNNER_TEMP/cpm" install -L "$env:RUNNER_TEMP/deps" --top-level-phase runtime --test --show-build-log-on-failure
+          if ($LASTEXITCODE) { exit 1 }
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\deps\bin"
+          # Keep Strawberry Perl's Mozilla::CA instead of the copy from actions-setup-perl.
+          Add-Content $env:GITHUB_ENV "PERL5LIB=$env:RUNNER_TEMP\deps\lib\perl5"
       - name: Prepare the Windows native tests
         run: |
-          Add-Content $env:GITHUB_ENV "PERL5LIB=$env:GITHUB_WORKSPACE\perl-pure-native\lib"
-          Add-Content $env:GITHUB_PATH "$env:GITHUB_WORKSPACE\perl-pure-native\script"
           New-Item -ItemType Directory -Path native-build
           go build -o native-build/fixture.exe develop/server.go
       - run: perl -V

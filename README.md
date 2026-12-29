@@ -13,7 +13,7 @@ execution and does not check certificate revocation via CRLs or OCSP.
 ## Requirements
 
 You need a compatible 64-bit Perl 5.24 or later,
-[Perl::Pure::Native](https://github.com/skaji/perl-pure-native) v0.0.1
+[Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native) v0.0.1
 or later and a current PEM bundle of trusted root certificates.
 
 - On **Linux and macOS** (amd64 or arm64), the client reads random bytes
@@ -32,15 +32,17 @@ and P-256 key exchange.
 ## Try it with HTTP::Tiny
 
 The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) adds the
-`SSL_backend` option. Start in an empty directory and run these commands
-in a Unix shell or PowerShell. The `-I` options load the three checkouts
-for this command only.
+`SSL_backend` option. Start in an empty directory with Git and
+[cpm](https://metacpan.org/pod/cpm) on your PATH. These commands work
+in a Unix shell or PowerShell. cpm reads `META.json` and installs
+Perl::Pure::Native from CPAN into `native-build/deps`.
 
 ```sh
 git clone https://github.com/skaji/perl-pure-tls.git
-git clone https://github.com/skaji/perl-pure-native.git
 git clone https://github.com/skaji/HTTP-Tiny.git
-perl -Iperl-pure-native/lib -Iperl-pure-tls/lib -IHTTP-Tiny/lib perl-pure-tls/eg/get.pl
+cd perl-pure-tls
+cpm install -L native-build/deps --top-level-phase runtime
+perl -Ilib -I../HTTP-Tiny/lib -Inative-build/deps/lib/perl5 eg/get.pl
 ```
 
 The [example](eg/get.pl) sends an HTTPS GET request to each host and
@@ -53,7 +55,7 @@ www.google.com 200 OK
 
 ## Use it in a program
 
-Keep the three `lib` directories on Perl's search path, as in the example above.
+Keep the same `-I` options if you installed the dependencies locally.
 The fork defaults to IO::Socket::SSL, so select Perl::Pure::TLS explicitly.
 Check for `SSL_backend` first because the HTTP::Tiny bundled with Perl may
 silently ignore an unknown option.
@@ -138,8 +140,9 @@ dominate a single small request.
 
 ## Tests
 
-From the perl-pure-tls checkout, run `prove -I../perl-pure-native/lib -lr t`.
-If Perl::Pure::Native is installed, `prove -lr t` is enough. These tests
+After the quick start, run `prove -Inative-build/deps/lib/perl5 -lr t` from
+the perl-pure-tls checkout. If Perl::Pure::Native is already on Perl's
+search path, `prove -lr t` is enough. These tests
 stay offline and work without the HTTP::Tiny fork. With Go 1.18 or later
 on your PATH, they also start a temporary HTTPS server on the loopback
 interface. The test vectors and certificate fixtures run without Go.

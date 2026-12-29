@@ -21,16 +21,22 @@ Use a Git checkout for development. The distribution archive excludes
 ## Runtime dependencies
 
 The TLS client needs Perl 5.24 or later and
-[Perl::Pure::Native](https://github.com/skaji/perl-pure-native) v0.0.1
+[Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native) v0.0.1
 or later on a [supported platform](../README.md#requirements). The
 [standalone script](native.md#pack-the-checked-in-images) bundles this
-runtime along with the TLS images and HTTP::Tiny fork. Otherwise, install
-the runtime or add a sibling checkout to the search path before running
-the commands below.
+runtime along with the TLS images and HTTP::Tiny fork. From the TLS
+checkout, install the runtime and CLI from CPAN and set the search paths
+for the current shell.
 
 ```sh
-export PERL5LIB="$PWD/../perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}"
+cpm install -L native-build/deps --top-level-phase runtime
+export PATH="$PWD/native-build/deps/bin:$PATH"
+export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 ```
+
+If you previously installed a development copy of v0.0.1 in this directory,
+run `cpm install -L native-build/deps --reinstall Perl::Pure::Native` once.
+The development copy and the first CPAN release share a version number.
 
 Use Perl core modules for the rest of the Unix client. On Windows use
 the modules bundled with Strawberry Perl. Load `Win32::API` only for
@@ -180,13 +186,13 @@ ordinary client never loads this module or forks.
 
 ## Reproduce the integration tests
 
-Run from the perl-pure-tls checkout after following the quick start. Set
+Run from the perl-pure-tls checkout after installing the
+[runtime dependencies](#runtime-dependencies). Set
 `http` to the fork's actual location if it differs. On the development Mac
 it is `../../Perl-Toolchain-Gang/HTTP-Tiny`.
 
 ```sh
 http=../HTTP-Tiny
-export PERL5LIB="$PWD/../perl-pure-native/lib${PERL5LIB:+:$PERL5LIB}"
 mkdir -p native-build
 perl develop/fatpack-native.pl "$http/lib" >native-build/native-get.pl
 prove -I"$http/lib" -lr t xt
@@ -206,8 +212,9 @@ changing the fixtures. The keys are freshly generated each time.
 Check the TAP output for skips. A stock HTTP::Tiny skips the adapter tests.
 The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/69445370b8271a617b367d2aec79ccc167d3f8c0)
 declares Perl::Pure::TLS as a prerequisite. The backend still needs to be
-selected explicitly at runtime. CI tests all three checkouts together. When
-updating the fork revision, change `HTTP_TINY_REF` in
+selected explicitly at runtime. CI installs the runtime dependencies from
+CPAN using `META.json` and tests both checkouts together. When updating the
+fork revision, change `HTTP_TINY_REF` in
 `.github/workflows/ci.yaml` for all jobs.
 
 ### Opt-in public HTTPS checks
@@ -228,7 +235,7 @@ The PowerShell equivalent restores the previous environment setting.
 $previous = $env:PURE_TLS_LIVE
 try {
     $env:PURE_TLS_LIVE = '1'
-    prove -I../perl-pure-native/lib -I../HTTP-Tiny/lib -lv xt/live.t
+    prove -Inative-build/deps/lib/perl5 -I../HTTP-Tiny/lib -lv xt/live.t
 } finally {
     $env:PURE_TLS_LIVE = $previous
 }

@@ -16,7 +16,7 @@ the [working agreement](README.md) for development conventions.
 | SHA-256 and SHA-384 key schedules | HKDF and KeySchedule | RFC 5869, RFC 8448, OpenSSL and Python expectations in `t/hkdf.t` and `t/key-schedule.t` |
 | Key exchange | Native X25519 and P-256 in Perl | RFC 7748 and RFC 5903 vectors in `t/x25519.t` and `t/ec.t`, P-256-only Go server |
 | Record protection | Native AES-128-GCM, AES-256-GCM and ChaCha20-Poly1305 | RFC 8448 and Node.js expectations in `t/aead.t` and `t/record.t`, mixed sizes, sequence boundaries and key changes in `t/record-stream.t` |
-| Native runtime | Perl::Pure::Native and five bundled libraries | Startup failures in `t/native.t`, image contents in `xt/embedded-images.t` and standalone HTTPS in `xt/native-fatpack.t` |
+| Native runtime | [Perl::Pure::Native](https://metacpan.org/pod/Perl::Pure::Native) from CPAN and five bundled TLS libraries | Startup failures in `t/native.t`, image contents in `xt/embedded-images.t` and standalone HTTPS in `xt/native-fatpack.t` |
 | Handshake | Client, CipherSuite and Wire | Retry with cookie, requested group, transcript replacement, optional CertificateRequest, fragmentation and order in `t/retry.t` and `t/client.t` |
 | Server authentication | DER, X509, PKIX, RSA and EC | RFC 6979 signatures, mixed Go certificate chains, invalid signatures, DER and identity tests |
 | Distrust | Distrust and X509 | Eight original eMudhra SPKIs in `t/distrust.t`, checks on all certificate roles in `t/x509.t` |
