@@ -148,3 +148,17 @@ interface. The test vectors and certificate fixtures run without Go.
 
 See the [development notes](develop/README.md#reproduce-the-integration-tests)
 for HTTP::Tiny integration tests and opt-in public HTTPS checks.
+
+## License
+
+- The portions of BearSSL and sse2neon under [native/](native/), including
+  their compiled code in [Images.pm](lib/Perl/Standalone/TLS/Native/Images.pm),
+  are licensed under the MIT License. See the notices for
+  [BearSSL](native/crypto/bearssl/LICENSE) and
+  [sse2neon](native/crypto/sse2neon/LICENSE).
+- [lib/HTTP/Tiny.pm](lib/HTTP/Tiny.pm) comes from the
+  [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny/blob/47e738623405bdddb138c99bb0db8455d317bd23/dist.ini),
+  copyright Christian Hansen, distributed under the same terms as Perl 5.
+
+All other original work in this repository is available under the same
+terms as Perl 5, as described in [LICENSE](LICENSE).
