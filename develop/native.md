@@ -6,7 +6,7 @@ Strawberry Perl on Windows amd64. It uses the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
 TLS client as the [regular example](../eg/get.pl). The standalone script
 includes [Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native).
-The library requires Perl::Standalone::Native v0.1.1 or later on the module
+The library requires Perl::Standalone::Native v0.1.2 or later on the module
 search path. The script supplies its own copy.
 
 **Experimental.** An incompatible native image can crash Perl. Neither
@@ -61,13 +61,14 @@ perl native-build/native-get.pl --check
 To test the checked-in images without packing a script, run
 `perl -Ilib eg/native-get.pl --check`.
 
-## Rebuild all five targets with GitHub Actions
+## Build the five-target script with GitHub Actions
 
 For a trusted revision, run [CI](../.github/workflows/ci.yaml) manually
-with `native_bundle` selected. Each native runner builds and tests its own
-library. A single job then packages them with the pinned HTTP::Tiny fork.
-All five runners check the SHA-256 of that same script, run its startup
-self-test and exercise verified HTTPS against the loopback fixture.
+with `native_bundle` selected. While macOS runners are disabled, CI rebuilds
+the Linux and Windows libraries and uses the two checked-in macOS images.
+The Linux and Windows runners check the SHA-256 of the same script, run
+its startup self-test and exercise verified HTTPS against the loopback
+fixture. Rebuild and test macOS images locally when changing native code.
 
 ```sh
 gh workflow run ci.yaml --ref main -f native_bundle=true

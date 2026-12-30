@@ -4,7 +4,7 @@ use experimental qw(lexical_subs signatures);
 
 package Perl::Standalone::TLS::Native;
 
-use Perl::Standalone::Native v0.1.1 ();
+use Perl::Standalone::Native v0.1.2 ();
 
 # x86 checks CPUID in the image. Apple silicon has AES and PMULL.
 # On Linux arm64 use the portable implementation unless the kernel

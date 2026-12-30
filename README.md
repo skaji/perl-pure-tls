@@ -14,7 +14,7 @@ execution and does not check certificate revocation via CRLs or OCSP.
 ## Requirements
 
 You need a compatible 64-bit Perl 5.24 or later,
-[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) v0.1.1
+[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) v0.1.2
 or later and a current PEM bundle of trusted root certificates.
 
 - On **Linux and macOS** (amd64 or arm64), the client reads random bytes
