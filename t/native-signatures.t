@@ -4,10 +4,9 @@ use warnings;
 use Test::More;
 use Digest::SHA qw(sha256 sha384);
 use Perl::Standalone::TLS::Native ();
-use Perl::Standalone::TLS::Native::Images ();
 
 # Exercise the native input boundary independently of the Perl DER parser.
-my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images());
+my $lib = Perl::Standalone::Native->load('Perl::Standalone::TLS::Native::Images');
 my $verify = $lib->function2('pptls_ecdsa_verify');
 my $rsa = $lib->function2('pptls_rsa_public');
 

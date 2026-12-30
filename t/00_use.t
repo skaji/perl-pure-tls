@@ -16,6 +16,6 @@ ok !$INC{'IO/Socket/SSL.pm'} && !$INC{'Net/SSLeay.pm'}, 'load without an externa
     local $ENV{SSL_CERT_FILE} = 'no-such-bundle';
     ok !eval { Perl::Standalone::TLS->ca_file; 1 }, 'no fallback on bad configured path';
 }
-ok !exists $INC{'Perl/Standalone/TLS/Native/Images.pm'}, 'CA lookup does not load the TLS images';
-ok !exists $INC{'Perl/Standalone/Native/Bridge.pm'}, 'CA lookup does not load the bridge images';
+ok !scalar(grep { m{^Perl/Standalone/TLS/Native/Images/} } keys %INC), 'CA lookup does not load the TLS images';
+ok !scalar(grep { m{^Perl/Standalone/Native/Bridge/} } keys %INC), 'CA lookup does not load the bridge images';
 done_testing;

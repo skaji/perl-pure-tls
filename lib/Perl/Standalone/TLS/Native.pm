@@ -4,13 +4,13 @@ use experimental qw(lexical_subs signatures);
 
 package Perl::Standalone::TLS::Native;
 
-use Perl::Standalone::Native v0.1.2 ();
+use Perl::Standalone::Native v0.2.0 ();
 
 # x86 checks CPUID in the image. Apple silicon has AES and PMULL.
 # On Linux arm64 use the portable implementation unless the kernel
 # advertises all three required features through AT_HWCAP.
 my sub hardware () {
-    return 1 unless Perl::Standalone::Native::target() eq 'linux-arm64';
+    return 1 unless Perl::Standalone::Native::target() eq 'linux_arm64';
     open my $fh, '<:raw', '/proc/self/auxv' or die "Cannot check arm64 CPU features: $!";
     my $features = 0;
     while ((read($fh, my $entry, 16) // 0) == 16) {
@@ -34,8 +34,7 @@ sub instance ($class, $mode = 'auto') {
     return $instance if $instance;
 
     my $dispatch = hardware();
-    require Perl::Standalone::TLS::Native::Images;
-    my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images(), $mode);
+    my $lib = Perl::Standalone::Native->load('Perl::Standalone::TLS::Native::Images', $mode);
     my $self = bless {
         dispatch => $dispatch,
         p256_public => $lib->function('pptls_p256_public'),

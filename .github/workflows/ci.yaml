@@ -60,7 +60,7 @@ jobs:
       - name: Verify a standalone script with only Perl core at runtime
         run: |
           perl develop/build-native.pl
-          perl develop/embed-native.pl linux-amd64
+          perl develop/embed-native.pl linux_amd64
           perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
           prove -Inative-build/lib -Ilib -r t xt
 
@@ -115,28 +115,14 @@ jobs:
           merge-multiple: true
           path: native-build
       # macOS runners are temporarily disabled due to capacity constraints.
-      - name: Reuse the checked-in macOS images
-        run: |
-          perl -Ilib <<'PERL'
-          use v5.24;
-          use Compress::Zlib qw(uncompress);
-          use Digest::SHA qw(sha256_hex);
-          use MIME::Base64 qw(decode_base64);
-          use Perl::Standalone::TLS::Native::Images ();
-          my $images = Perl::Standalone::TLS::Native::Images::images();
-          for my $target (qw(darwin-arm64 darwin-amd64)) {
-              my ($digest, $data) = $images->{$target}->@*;
-              my $bytes = uncompress(decode_base64($data)) // die "Cannot unpack $target";
-              die "Invalid digest for $target" unless sha256_hex($bytes) eq $digest;
-              open my $fh, '>:raw', "native-build/tls-$target" or die $!;
-              print {$fh} $bytes or die $!;
-              close $fh or die $!;
-          }
-          PERL
       - id: pack
         run: |
-          perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64
-          perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
+          perl develop/embed-native.pl linux_arm64 linux_amd64 windows_amd64
+          images=Perl/Standalone/TLS/Native/Images
+          cp "lib/$images"/darwin_*.pm "native-build/lib/$images/"
+          perl develop/fatpack-native.pl --use-build \
+            --target darwin_arm64 --target darwin_amd64 --target linux_arm64 \
+            --target linux_amd64 --target windows_amd64 >native-build/native-get.pl
           digest=$(sha256sum native-build/native-get.pl | cut -d' ' -f1)
           echo "sha256=$digest" >>"$GITHUB_OUTPUT"
           echo "Experimental native-get.pl SHA-256 \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
@@ -244,7 +230,7 @@ jobs:
           gcc --version
           perl develop/build-native.pl
           if ($LASTEXITCODE) { exit 1 }
-          perl develop/embed-native.pl windows-amd64
+          perl develop/embed-native.pl windows_amd64
           if ($LASTEXITCODE) { exit 1 }
           perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
           if ($LASTEXITCODE) { exit 1 }
@@ -253,7 +239,7 @@ jobs:
         if: inputs.native_bundle && matrix.perl == 'runner'
         with:
           name: images-windows-latest
-          path: native-build/tls-windows-amd64
+          path: native-build/tls-windows_amd64
           if-no-files-found: error
           retention-days: 1
 

@@ -6,7 +6,7 @@ Strawberry Perl on Windows amd64. It uses the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
 TLS client as the [regular example](../eg/get.pl). The standalone script
 includes [Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native).
-The library requires Perl::Standalone::Native v0.1.2 or later on the module
+The library requires Perl::Standalone::Native on the module
 search path. The script supplies its own copy.
 
 **Experimental.** An incompatible native image can crash Perl. Neither
@@ -46,9 +46,9 @@ Failure exits with a nonzero status.
 
 ## Pack the checked-in images
 
-The [image module](../lib/Perl/Standalone/TLS/Native/Images.pm) contains all five
-targets. The default packer uses this module even when a previous build
-is present. The packer reads Perl::Standalone::Native from the CPAN installation.
+By default the packer includes all five [TLS images](../lib/Perl/Standalone/TLS/Native/Images/)
+and their matching bridges. It ignores local rebuilds unless you pass
+`--use-build`. The packer reads Perl::Standalone::Native from the CPAN installation.
 The packer uses the bundled HTTP::Tiny fork by default.
 
 ```sh
@@ -57,6 +57,18 @@ export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 perl develop/fatpack-native.pl >native-build/native-get.pl
 perl native-build/native-get.pl --check
 ```
+
+Repeat `--target` to include just the platforms you use. For example,
+to ship a single script for Apple silicon and 64-bit Linux on x86 and ARM:
+
+```sh
+perl develop/fatpack-native.pl --target darwin_arm64 --target linux_amd64 \
+    --target linux_arm64 >native-build/native-get.pl
+```
+
+With `--use-build`, the packer reads only the images in
+`native-build/lib/Perl/Standalone/TLS/Native/Images/`. It includes all
+available builds unless you select specific targets.
 
 To test the checked-in images without packing a script, run
 `perl -Ilib eg/native-get.pl --check`.
@@ -98,7 +110,7 @@ export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 perl develop/build-native.pl
 target=$(perl -MPerl::Standalone::Native -e 'print Perl::Standalone::Native::target()')
 perl develop/embed-native.pl "$target"
-perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
+perl develop/fatpack-native.pl --use-build --target "$target" >native-build/native-get.pl
 perl native-build/native-get.pl --check
 prove -Inative-build/lib -Ilib -r t xt
 ```
@@ -111,7 +123,7 @@ GCC and binutils.
 
 Build the Windows DLL with `perl develop/build-native.pl` on Windows
 using a recent 64-bit Strawberry Perl with MinGW-w64 GCC and `objdump`.
-Alternatively, run `perl develop/build-native.pl windows-amd64` on Unix
+Alternatively, run `perl develop/build-native.pl windows_amd64` on Unix
 with `x86_64-w64-mingw32-gcc` and `x86_64-w64-mingw32-objdump` on `PATH`.
 The DLL links the stack probe from libgcc and imports no DLLs. The
 compiler is only needed to rebuild the image.
@@ -120,7 +132,7 @@ Collect the five `native-build/tls-*` files in one `native-build/`
 directory and package them together.
 
 ```sh
-perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64
+perl develop/embed-native.pl darwin_arm64 darwin_amd64 linux_arm64 linux_amd64 windows_amd64
 perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
 ```
 
@@ -133,23 +145,22 @@ adding the required license notices, is shown below.
 ```sh
 perl-standalone-native --module Perl::Standalone::TLS::Native::Images \
     --output-dir native-build/cli-example \
-    --image darwin-arm64=native-build/tls-darwin-arm64 \
-    --image darwin-amd64=native-build/tls-darwin-amd64 \
-    --image linux-arm64=native-build/tls-linux-arm64 \
-    --image linux-amd64=native-build/tls-linux-amd64 \
-    --image windows-amd64=native-build/tls-windows-amd64
+    --image darwin_arm64=native-build/tls-darwin_arm64 \
+    --image darwin_amd64=native-build/tls-darwin_amd64 \
+    --image linux_arm64=native-build/tls-linux_arm64 \
+    --image linux_amd64=native-build/tls-linux_amd64 \
+    --image windows_amd64=native-build/tls-windows_amd64
 ```
 
-The CLI checks each binary's format and CPU, compresses and encodes it
-and records its SHA-256 digest. Each invocation replaces the target set.
-Use `develop/embed-native.pl` for distribution so both the BearSSL and
-sse2neon notices travel with the generated images. The [packer](fatpack-native.pl)
-combines the TLS modules, the selected `Images.pm`, the Perl::Standalone::Native
-runtime, the fork's `HTTP/Tiny.pm` and the entry script.
+The CLI checks each binary's format and CPU and writes one module per
+target. Other target files remain untouched. Use `develop/embed-native.pl`
+for distribution so each module includes the BearSSL and sse2neon notices.
+The [packer](fatpack-native.pl) combines the TLS modules, selected images,
+matching bridges, Native runtime, HTTP::Tiny fork and entry script.
 It adds an `@INC` hook that opens each bundled module from memory.
-To update the tracked module, copy the verified five-target
-`native-build/lib/Perl/Standalone/TLS/Native/Images.pm` to
-`lib/Perl/Standalone/TLS/Native/Images.pm` and run `prove -l xt/embedded-images.t`.
+To update the tracked images, copy the verified modules from
+`native-build/lib/Perl/Standalone/TLS/Native/Images/` to
+`lib/Perl/Standalone/TLS/Native/Images/` and run `prove -l xt/embedded-images.t`.
 The distribution archive excludes the native sources and development tools.
 
 To package another program, pass its path as the second argument to
@@ -178,12 +189,12 @@ same library. Record authentication failures end the connection.
 ## Shared byte bridge
 
 [Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) owns the
-Perl ABI checks, image verification, loading and XSUB. The TLS libraries
+Perl ABI checks, target checks, loading and XSUB. The TLS libraries
 contain no Perl symbols. The [Perl adapter](../lib/Perl/Standalone/TLS/Native.pm)
 loads one library and binds [named C functions](../native/tls.c) on first use.
 
 ```perl
-my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images());
+my $lib = Perl::Standalone::Native->load('Perl::Standalone::TLS::Native::Images');
 my $seal = $lib->function2('pptls_chacha_seal');
 my $sealed = $seal->($key . $nonce . $header, $plaintext);
 my $x25519 = $lib->function2('pptls_x25519');
@@ -208,7 +219,7 @@ Linux tries a sealed anonymous file first. macOS and the Linux fallback
 use a temporary file under `/tmp`. Windows keeps the bridge
 and TLS DLLs in separate temporary directories while loaded. The loader
 removes the files on normal shutdown of the last interpreter using them.
-A digest catches packaging errors, but cannot establish trust in a binary.
+Verify the provenance of the binaries before packaging them.
 An incompatible ABI may crash the interpreter during initialization.
 
 ## TLS integration
@@ -260,21 +271,17 @@ under a P-384 intermediate. The initial key share remains X25519.
 
 ### Current image sizes
 
-The image module grew from 147,585 to 233,916 bytes.
-With Perl::Standalone::Native v0.1.0 and HTTP::Tiny at `47e7386`, the
-standalone example grew from 347,891 to 428,397 bytes.
-
-Before the rename, removing the Perl implementations reduced the standalone example from
-395,346 to 336,582 bytes, or from 188,617 to 172,137 bytes when packed
-with `perl-gzip-script`. Sizes vary with the compiler, linker and revision.
+The standalone example is 439,589 bytes with all five targets and
+334,837 bytes with the three targets in the example above. Sizes vary
+with the compiler, linker and revision.
 
 | Target | TLS library bytes | Compressed Base64 bytes including line breaks |
 | --- | ---: | ---: |
-| darwin-arm64 | 69,824 | 37,240 |
-| darwin-amd64 | 60,984 | 42,144 |
-| linux-arm64 | 66,592 | 51,019 |
-| linux-amd64 | 78,960 | 51,518 |
-| windows-amd64 | 73,216 | 48,831 |
+| darwin_arm64 | 70,656 | 37,706 |
+| darwin_amd64 | 61,784 | 42,440 |
+| linux_arm64 | 66,592 | 51,753 |
+| linux_amd64 | 83,056 | 52,300 |
+| windows_amd64 | 74,752 | 49,430 |
 
 ### Reproduce a run
 
