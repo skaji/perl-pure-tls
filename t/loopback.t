@@ -145,4 +145,24 @@ is $client->read(1), '', 'can still receive the peer close_notify';
 ok defined(fileno $closing), 'caller retains the underlying socket';
 close $closing;
 
+# Exercise the real adapter across splits inside record headers and payloads.
+# Keep the first three bytes of a record out of the connection pool.
+{
+    my $socket = socket_for('valid');
+    my $read = \&Perl::Standalone::TLS::_read_chunk;
+    no warnings 'redefine';
+    local *Perl::Standalone::TLS::_read_chunk = sub ($self) { $read->($self, 13) };
+    my $tls = handshake($socket);
+    $tls->write("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    $read->($tls, 3) or die "Expected response bytes";
+    ok !$tls->reusable, 'never pool a partial record header';
+    my $response = '';
+    while (length(my $chunk = $tls->read(97))) {
+        $response .= $chunk;
+    }
+    like $response, qr{\AHTTP/1\.1 200 OK\r\n}, 'fragmented TLS handshake and application response';
+    ok $tls->eof, 'fragmented close_notify';
+    close $socket;
+}
+
 done_testing;

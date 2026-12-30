@@ -18,7 +18,10 @@ die "Usage: $0 [target]\n" if @ARGV || !$triples{$target};
 my $triple = $triples{$target};
 my $file = $target =~ /^darwin/ ? 'libstandalone_tls.dylib'
          : $target =~ /^windows/ ? 'standalone_tls.dll' : 'libstandalone_tls.so';
+my @link;
 if ($target =~ /^darwin/) {
+    # Remove local symbols before the linker computes the Mach-O UUID.
+    @link = ('--', '-C', 'link-arg=-Wl,-x,-S,-reproducible');
     $ENV{MACOSX_DEPLOYMENT_TARGET} = '11.0';
     my $home = $ENV{CARGO_HOME} // "$ENV{HOME}/.cargo";
     my $repo = getcwd();
@@ -27,8 +30,9 @@ if ($target =~ /^darwin/) {
     $ENV{CFLAGS} = "-ffile-prefix-map=$home=/build/cargo -ffile-prefix-map=$repo=/build";
 }
 my $dir = 'native-build/cargo';
-system('cargo', 'build', '--locked', '--profile', 'small', '--target', $triple,
-    '--target-dir', $dir, '--manifest-path', 'native/Cargo.toml') == 0 or die "Build failed\n";
+my $action = @link ? 'rustc' : 'build';
+system('cargo', $action, '--locked', '--profile', 'small', '--target', $triple,
+    '--target-dir', $dir, '--manifest-path', 'native/Cargo.toml', @link) == 0 or die "Build failed\n";
 my $dest = "native-build/tls-$target";
 copy("$dir/$triple/small/$file", $dest) or die "Copy $file: $!";
 say "Created $dest (", -s $dest, " bytes)";

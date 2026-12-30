@@ -98,7 +98,6 @@ jobs:
 
   pack-native:
     if: inputs.native_bundle
-    needs: [test-native, test-windows]
     runs-on: ubuntu-latest
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
@@ -126,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     env:
       SHA256: ${{ needs.pack-native.outputs.sha256 }}

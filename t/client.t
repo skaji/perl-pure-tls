@@ -26,16 +26,16 @@ ok !$client->connected && !$client->idle, 'handshake pending';
 # every byte, including an incomplete record, immediately.
 my $wire = pack('Cnn', 23, 0x0303, 4) . 'abcd';
 for my $size (1 .. length($wire) + 1) {
-    my $stub = bless {connected => 1, plaintext => '', header => '', remaining => 0}, $class;
+    my $stub = bless {
+        connected => 1, plaintext => '', header => '', remaining => 0,
+        cipher_suite => 'test', id => '', native => Perl::Standalone::TLS::Native->instance,
+    }, $class;
     my $stream = $wire x 3;
     while (length $stream) {
         my $chunk = substr($stream, 0, $size, '');
         # Test the pooling hint independently of the contents of the record.
         no warnings 'redefine';
         local *Perl::Standalone::TLS::Native::call = sub { pack 'NCCC', length($chunk), 1, 0, 0 };
-        $stub->{id} = '';
-        $stub->{native} = Perl::Standalone::TLS::Native->instance;
-        $stub->{cipher_suite} = 'test';
         $stub->feed($chunk);
         is !!$stub->idle, !(length($stream) % length($wire)), "pool only at a boundary (chunk $size)";
     }
