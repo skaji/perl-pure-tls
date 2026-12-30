@@ -20,8 +20,7 @@ my sub start () {
 
 # Failure to initialize must stop the connection before ClientHello.
 {
-    local $INC{$file} = undef;
-    eval { start() };
+    eval { local @INC = (); start() };
     like $@, qr/\Q$file\E/, 'report the missing target';
 }
 require $file;
