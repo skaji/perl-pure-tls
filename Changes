@@ -5,8 +5,8 @@ NEXT
     ChaCha20-Poly1305 and X25519 implementations. Remove the Perl
     fallback and backend switches. Abort connection setup if loading
     or the startup self-test fails.
-  - Pass record payloads separately with function2 to avoid copying them
-    into the key, nonce and header buffer.
+  - Bind native operations by name and pass record payloads and peer keys
+    separately with function2 to avoid concatenating them in Perl.
   - Support 64-bit Perl on Linux and macOS (amd64 and arm64) and
     64-bit Strawberry Perl on Windows (amd64).
   - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.

@@ -13,8 +13,7 @@ use Trace;
 my $native = Perl::Standalone::TLS::Native->instance;
 # Always exercise portable AES. Allow optional instructions only when
 # the runtime selected them on this host.
-my @dispatch = ("\0");
-push @dispatch, $native->{dispatch} if ord($native->{dispatch});
+my @dispatch = (0 .. $native->{dispatch});
 
 # RFC 8448 section 3. Include the inner content type and the five-byte
 # outer record header in each known-answer test.
@@ -35,7 +34,7 @@ for my $case (
     my @params = ($key, $nonce, substr($v{$name}, 0, 5));
     my $sealed = substr($v{$name}, 5);
     for my $dispatch (@dispatch) {
-        my $path = ord($dispatch) ? 'auto' : 'portable';
+        my $path = $dispatch ? 'auto' : 'portable';
         local $native->{dispatch} = $dispatch;
         is $native->seal(@params, $plain), $sealed, "$path seal RFC 8448 $name";
         is $native->open(@params, $sealed), $plain, "$path open RFC 8448 $name";
@@ -130,7 +129,7 @@ for my $case (
     subtest "$name input validation" => sub { malformed($seal, $open, $key, $known) };
     for my $dispatch ($seal eq 'seal' ? @dispatch : $native->{dispatch}) {
         local $native->{dispatch} = $dispatch;
-        my $path = $seal eq 'seal' ? (ord($dispatch) ? 'auto' : 'portable') : 'native';
+        my $path = $seal eq 'seal' ? ($dispatch ? 'auto' : 'portable') : 'native';
         subtest "$name $path" => sub {
             is $native->$open(params($key, 17), $known), substr($bytes, 0, 17), 'open Node.js vector';
             my $digest = Digest::SHA->new(256);

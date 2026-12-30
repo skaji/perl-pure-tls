@@ -6,6 +6,10 @@ use File::Path qw(make_path);
 use File::Temp ();
 
 die "Usage: $0 darwin-arm64 [linux-amd64 ...]\n" unless @ARGV;
+open my $symbols, '<', 'native/exports.txt' or die "Read TLS exports: $!";
+chomp(my @expected = <$symbols>);
+close $symbols;
+
 my @images;
 for my $target (@ARGV) {
     die "Bad target $target\n" unless $target =~ /\A(?:(?:linux|darwin)-(?:arm64|amd64)|windows-amd64)\z/;
@@ -15,7 +19,7 @@ for my $target (@ARGV) {
     open my $fh, '<:raw', $file or die "Read $file: $!";
     local $/;
     my $bytes = <$fh> // '';
-    for my $symbol (qw(pptls_record pptls_transform)) {
+    for my $symbol (@expected) {
         die "Missing $symbol in $file\n" if index($bytes, "$symbol\0") < 0;
     }
     push @images, '--image', "$target=$file";

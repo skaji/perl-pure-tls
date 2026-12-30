@@ -16,21 +16,22 @@ valid_scalar(const unsigned char *in)
 }
 
 size_t
-native_p256(const unsigned char *in, size_t len, unsigned char *out,
-            size_t capacity, int shared)
+native_p256_public(const unsigned char *in, unsigned char *out)
 {
-    if (len != (shared ? 97u : 32u) || capacity < (shared ? 32u : 65u)
-        || !valid_scalar(in))
-        return SIZE_MAX;
+    if (!valid_scalar(in)) return SIZE_MAX;
+    return br_ec_prime_i31.mulgen(out, in, 32, BR_EC_secp256r1) == 65
+        ? 65 : SIZE_MAX;
+}
 
-    if (!shared)
-        return br_ec_prime_i31.mulgen(out, in, 32, BR_EC_secp256r1) == 65
-            ? 65 : SIZE_MAX;
+size_t
+native_p256(const unsigned char *in, const unsigned char *peer, unsigned char *out)
+{
+    if (!valid_scalar(in)) return SIZE_MAX;
 
     /* mul validates the uncompressed point and overwrites it. Return
      * only the fixed-width X coordinate, including any leading zeros. */
     unsigned char point[65];
-    br_copy(point, in + 32, sizeof point);
+    br_copy(point, peer, sizeof point);
     int ok = br_ec_prime_i31.mul(point, sizeof point, in, 32, BR_EC_secp256r1);
     if (ok)
         br_copy(out, point + 1, 32);

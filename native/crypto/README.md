@@ -48,9 +48,9 @@ both success and failure.
 
 On a P-256 retry, Perl samples a private scalar and validates the peer
 point before key agreement. The [adapter](p256.c) checks the scalar
-range and uses the same BearSSL i31 implementation as ECDSA. Operation
-14 takes a 32-byte big-endian scalar and returns a 65-byte uncompressed
-public key. Operation 15 also takes a 65-byte uncompressed peer point.
+range and uses the same BearSSL i31 implementation as ECDSA. `pptls_p256_public`
+takes a 32-byte big-endian scalar and returns a 65-byte uncompressed
+public key. `pptls_p256` also takes a 65-byte uncompressed peer point.
 It checks the multiplier's success flag before returning the 32-byte
 X coordinate, preserving leading zeros. The adapter clears its temporary
 scalar limbs and point. Copies may remain in Perl or on the native stack.

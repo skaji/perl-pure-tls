@@ -52,21 +52,21 @@ is unpack('H*', $shared->($responder, $i_pub)), $expected, 'responder shared sec
 
 # Check both native operations independently of the Perl input checks.
 {
-    my $invoke = Perl::Standalone::TLS::Native->instance->{invoke};
-    is $invoke->("\x0e" . $initiator), $i_pub, 'native uncompressed public key';
-    is $invoke->("\x0f" . $initiator . $r_pub), bytes($expected), 'native shared X coordinate';
+    my $native = Perl::Standalone::TLS::Native->instance;
+    is $native->{p256_public}->($initiator), $i_pub, 'native uncompressed public key';
+    is $native->{p256}->($initiator, $r_pub), bytes($expected), 'native shared X coordinate';
     for my $invalid ("\0" x 32, $order, "\xff" x 32, "\x01" x 31, "\x01" x 33) {
-        is $invoke->("\x0e" . $invalid), undef, 'native public key rejects invalid scalar';
-        is $invoke->("\x0f" . $invalid . $r_pub), undef, 'native ECDH rejects invalid scalar';
+        is $native->{p256_public}->($invalid), undef, 'native public key rejects invalid scalar';
+        is $native->{p256}->($invalid, $r_pub), undef, 'native ECDH rejects invalid scalar';
     }
     for my $invalid (substr($r_pub, 0, -1), $r_pub . "\0", "\x06" . substr($r_pub, 1),
             "\x04" . ("\0" x 64)) {
-        is $invoke->("\x0f" . $initiator . $invalid), undef, 'native ECDH rejects invalid point';
+        is $native->{p256}->($initiator, $invalid), undef, 'native ECDH rejects invalid point';
     }
     my $one = ("\0" x 31) . "\x01";
     my $last = substr($order, 0, -1) . "\x50";
     for my $scalar ($one, $last) {
-        is $invoke->("\x0f" . $scalar . $r_pub), substr($r_pub, 1, 32),
+        is $native->{p256}->($scalar, $r_pub), substr($r_pub, 1, 32),
             'first and last valid scalars preserve the X coordinate';
     }
 }

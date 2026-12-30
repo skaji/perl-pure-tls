@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-size_t native_p256(const unsigned char *in, size_t len, unsigned char *out,
-                   size_t capacity, int shared);
+size_t native_p256_public(const unsigned char *in, unsigned char *out);
+size_t native_p256(const unsigned char *in, const unsigned char *peer, unsigned char *out);
 
 #endif

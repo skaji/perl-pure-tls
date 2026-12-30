@@ -53,27 +53,25 @@ my $self_test = \&Perl::Standalone::TLS::Native::self_test;
 is $checks, 1, 'two connections share one successful self-test';
 
 my $lib = Perl::Standalone::Native->load($images);
-my $invoke = $lib->function('pptls_transform');
-is $class->instance->{invoke}, $invoke, 'TLS uses the shared native binding';
-is $invoke->(''), undef, 'reject a missing operation';
-is $invoke->("\xff"), undef, 'reject an unknown operation';
+my $native = $class->instance;
+is $native->{x25519}, $lib->function2('pptls_x25519'), 'shared X25519 binding';
+is $native->{p256_public}, $lib->function('pptls_p256_public'), 'single-input P-256 binding';
+is $native->{x25519}->('x' x 31, 'y' x 33), undef, 'reject unequal X25519 key widths';
+is $native->{x25519}->('x' x 32, 'y' x 31), undef, 'reject truncated X25519 peer key';
 
-my $record = $lib->function2('pptls_record');
-is $class->instance->{record}, $record, 'records use the two-input binding';
-is $record->('', ''), undef, 'reject a missing record operation';
-is $record->("\x08" . ("\0" x 64), ''), undef, 'reject a key operation on the record binding';
-for my $case ([4, 0, 16], [6, 2, 32], [10, 9, 32]) {
-    my ($seal, $open, $key_len) = @$case;
+for my $case (['aes128', 16], ['aes256', 32], ['chacha', 32]) {
+    my ($name, $key_len) = @$case;
+    my $suffix = $name eq 'chacha' ? '' : '_portable';
+    my ($seal, $open) = map { $lib->function2("pptls_${name}_$_$suffix") } qw(seal open);
     my $params = ("\0" x ($key_len + 12)) . pack('Cnn', 23, 0x0303, 17);
-    my $sealed = $record->(chr($seal) . $params, 'x');
-    is $record->(chr($open) . $params, $sealed), 'x', "record operation $open";
-    is $record->(chr($seal) . $params . 'x', ''), undef, 'reject payload bytes in the prefix';
-    is $record->(chr($seal) . substr($params, 0, -1), substr($params, -1) . 'x'), undef,
+    my $sealed = $seal->($params, 'x');
+    is $open->($params, $sealed), 'x', "$name record round trip";
+    is $seal->($params . 'x', ''), undef, 'reject payload bytes in the prefix';
+    is $seal->(substr($params, 0, -1), substr($params, -1) . 'x'), undef,
         'reject a short prefix even when the combined length is valid';
-    is $record->(chr($open) . $params, 'x' x 15), undef, 'reject a short tag';
-    is $record->(chr($seal) . $params, 'x' x 16386), undef, 'reject oversized plaintext';
-    is $record->(chr($open) . $params, 'x' x 16402), undef, 'reject oversized ciphertext';
-    is $invoke->(chr($seal) . $params . 'x'), undef, 'reject records on the one-input binding';
+    is $open->($params, 'x' x 15), undef, 'reject a short tag';
+    is $seal->($params, 'x' x 16386), undef, 'reject oversized plaintext';
+    is $open->($params, 'x' x 16402), undef, 'reject oversized ciphertext';
 }
 $class->instance->self_test;
 pass 'native operations still work after a rejected request';

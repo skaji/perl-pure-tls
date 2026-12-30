@@ -15,8 +15,7 @@ die "Usage: $0 all | vectors | random [count]\n"
     unless $mode =~ /\A(?:all|vectors|random)\z/ && $count =~ /\A[1-9][0-9]*\z/ && !@ARGV;
 
 my $native = Perl::Standalone::TLS::Native->instance;
-my @dispatch = ("\0");
-push @dispatch, $native->{dispatch} if ord($native->{dispatch});
+my @dispatch = (0 .. $native->{dispatch});
 
 my $pid = open2(my $reader, my $writer, 'node', '-e', <<'JS');
 const { createCipheriv } = require('node:crypto');
@@ -72,7 +71,7 @@ for my $suite (
         }
         for my $dispatch ($seal eq 'seal' ? @dispatch : $native->{dispatch}) {
             local $native->{dispatch} = $dispatch;
-            my $case = "$name $mode case $i ($n bytes, dispatch " . ord($dispatch) . ")";
+            my $case = "$name $mode case $i ($n bytes, dispatch " . $dispatch . ")";
             die "seal mismatch at $case\n" unless $native->$seal(@args, $plain) eq $expected;
             die "open mismatch at $case\n" unless $native->$open(@args, $expected) eq $plain;
             next unless $mode eq 'random';

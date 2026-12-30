@@ -8,7 +8,8 @@ use Perl::Standalone::TLS::Native::Images ();
 
 # Exercise the native input boundary independently of the Perl DER parser.
 my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images());
-my $invoke = $lib->function('pptls_transform');
+my $verify = $lib->function2('pptls_ecdsa_verify');
+my $rsa = $lib->function2('pptls_rsa_public');
 
 # RFC 6979 A.2.5 and A.2.6. The native interface takes an uncompressed
 # point and fixed-width r || s followed by the digest of "sample".
@@ -28,40 +29,40 @@ my $p384 = pack 'H*', join '', qw(
        99ef4aeb15f178cea1fe40db2603138f130e740a19624526203b6351d0a3a94f
        a329c145786e679e7b82c71a38628ac8
 );
-for my $case ([11, 32, $p256, sha256('sample')], [12, 48, $p384, sha384('sample')]) {
-    my ($op, $width, $fields, $digest) = @$case;
+for my $case ([32, $p256, sha256('sample')], [48, $p384, sha384('sample')]) {
+    my ($width, $fields, $digest) = @$case;
     my $name = 'P-' . (8 * $width);
-    my $input = chr($op) . $fields . $digest;
-    is $invoke->($input), "\x01", "$name success returns exactly one byte";
-    is $invoke->(chr($op)), undef, "$name missing payload";
-    is $invoke->(substr($input, 0, -1)), undef, "$name truncated digest";
-    is $invoke->($input . "\0"), undef, "$name extra digest byte";
-    is $invoke->(substr($input, 0, 1) . "\x06" . substr($input, 2)), undef, "$name hybrid point";
-    my $bad = $input;
-    substr($bad, 2, 2 * $width) = "\0" x (2 * $width);
-    is $invoke->($bad), undef, "$name off-curve point";
-    is $invoke->(substr($input, 0, -$width) . ("\0" x $width)), undef, "$name wrong digest";
+    is $verify->($fields, $digest), "\x01", "$name success returns exactly one byte";
+    is $verify->('', $digest), undef, "$name missing payload";
+    is $verify->(substr($fields, 1), $digest), undef, "$name truncated fields";
+    is $verify->($fields, substr($digest, 0, -1)), undef, "$name truncated digest";
+    is $verify->($fields, $digest . "\0"), undef, "$name extra digest byte";
+    is $verify->("\x06" . substr($fields, 1), $digest), undef, "$name hybrid point";
+    my $bad = $fields;
+    substr($bad, 1, 2 * $width) = "\0" x (2 * $width);
+    is $verify->($bad, $digest), undef, "$name off-curve point";
+    is $verify->($fields, "\0" x $width), undef, "$name wrong digest";
 }
 
 # The RSA operation returns a modulus-width integer before padding checks.
 # With exponent 3 and input 2, the expected result is 8 for every width.
-my $rsa = pack 'CN', 13, 3;
+my $exp = pack 'N', 3;
 my $n = "\xff" x 256;
 my $sig = ("\0" x 255) . "\x02";
 for my $width (255, 256, 257, 512, 513) {
-    my $input = $rsa . ("\xff" x $width) . ("\0" x ($width - 1)) . "\x02";
+    my $input = ("\0" x ($width - 1)) . "\x02";
     my $expected = $width >= 256 && $width <= 512 ? ("\0" x ($width - 1)) . "\x08" : undef;
-    is $invoke->($input), $expected, "RSA modulus width $width";
+    is $rsa->($exp . ("\xff" x $width), $input), $expected, "RSA modulus width $width";
 }
 my $minus_one = substr($n, 0, -1) . "\xfe";
-is $invoke->(pack('CN', 13, 65537) . $n . $minus_one), $minus_one, 'accept the largest in-range RSA input';
+is $rsa->(pack('N', 65537) . $n, $minus_one), $minus_one, 'accept the largest in-range RSA input';
 for my $e (0, 1, 2, 0x80000001) {
-    is $invoke->(pack('CN', 13, $e) . $n . $sig), undef, "reject RSA exponent $e";
+    is $rsa->(pack('N', $e) . $n, $sig), undef, "reject RSA exponent $e";
 }
-is $invoke->(chr(13)), undef, 'reject missing RSA payload';
-is $invoke->($rsa . $n . substr($sig, 1)), undef, 'reject unequal RSA field widths';
-is $invoke->($rsa . "\x7f" . substr($n, 1) . $sig), undef, 'reject 2047-bit RSA modulus';
-is $invoke->($rsa . $minus_one . $sig), undef, 'reject even RSA modulus';
-is $invoke->($rsa . $n . $n), undef, 'reject RSA signature equal to the modulus';
+is $rsa->('', ''), undef, 'reject missing RSA payload';
+is $rsa->($exp . $n, substr($sig, 1)), undef, 'reject unequal RSA field widths';
+is $rsa->($exp . "\x7f" . substr($n, 1), $sig), undef, 'reject 2047-bit RSA modulus';
+is $rsa->($exp . $minus_one, $sig), undef, 'reject even RSA modulus';
+is $rsa->($exp . $n, $n), undef, 'reject RSA signature equal to the modulus';
 
 done_testing;
