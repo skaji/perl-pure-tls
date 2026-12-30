@@ -1,281 +1,89 @@
-# Perl::Standalone::TLS development notes
+# Developing Perl::Standalone::TLS
 
-The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) can make verified
-HTTP/1.1 requests with the experimental Perl TLS 1.3 client. Start with the
-[public example](../README.md#try-it-with-httptiny) or run the offline
-tests below.
-
-* The [roadmap](roadmap.md) describes the current implementation.
-  [Remaining work](roadmap.md#remaining-work) lists the next checks, open
-  design questions and features we chose to defer.
-* The [development log](history.md) records past decisions, measurements
-  and test environments. Each entry describes the code at that milestone.
-* The [native code guide](native.md) covers the required Perl::Standalone::Native
-  runtime, rebuilding the libraries and packaging a standalone script.
-* The [agent workflow](agents.md) covers parallel implementation,
-  independent tests and integration.
-
-Use a Git checkout for development. The distribution archive excludes
-`develop/`, `eg/`, `native/` and `xt/`.
+Start with the [public API](../README.md). The [native guide](native.md)
+covers the connection lifetime, binary interface, certificate policy and
+packaging. See [Linux](linux.md) and [Windows](windows.md) for the reference
+cross builds and [benchmarks](benchmarks.md) for startup, memory and transfer
+measurements. The [log](history.md) preserves the original experiments.
+Use the [roadmap](roadmap.md) for current work.
 
 ## Runtime dependencies
 
-The TLS client needs Perl 5.24 or later and
-[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native)
-on a [supported platform](../README.md#requirements). The
-[standalone script](native.md#pack-the-checked-in-images) bundles this
-runtime along with the TLS images and HTTP::Tiny fork. From the TLS
-checkout, install the runtime and CLI from CPAN and set the search paths
-for the current shell.
+Run these commands from the checkout root in a Unix shell.
 
 ```sh
 cpm install -L native-build/deps --top-level-phase runtime
-export PATH="$PWD/native-build/deps/bin:$PATH"
 export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
+perl -Ilib -MPerl::Standalone::TLS -e 'print Perl::Standalone::TLS->ca_file, "\n"'
 ```
 
-Use Perl core modules for the rest of the Unix client. On Windows use
-the modules bundled with Strawberry Perl. Load `Win32::API` only for
-entropy and `Mozilla::CA` only for the default Windows trust bundle.
-Keep test and build dependencies separate. The Go fixture, Node.js
-reference checks and IO::Socket::SSL benchmarks are development tools.
-
-The implementation depends on four external inputs.
-
-| Input | Responsibility |
-| --- | --- |
-| Entropy | Get secure bytes from the OS for ClientHello and ephemeral secrets. Use `BCryptGenRandom` on Windows. On Unix, read exactly the requested length from `/dev/urandom` or fail. Never fall back to Perl's `rand`. |
-| Trust | Accept a caller-supplied PEM bundle of trusted roots. The peer supplies its leaf and usually intermediates. A root sent by the peer gains no trust from being sent. |
-| Time and identity | Supply the current time for validity checks and the original URL hostname for SNI and certificate verification. |
-| Transport | The caller owns DNS and TCP. The socket wrapper handles deadlines and partial reads and writes. |
-
-Use controlled randomness and time in offline tests. Keep deterministic inputs
-out of the normal HTTP client path. The socket wrapper checks an explicit
-CA file, then `SSL_CERT_FILE`, then `Mozilla::CA` on Windows or common
-system bundle paths on Unix.
-
-## Benchmark TLS records and HTTPS
-
-Run from the checkout root. Each row discards a warm-up, checks results
-outside the timed section and reports the median and individual times.
-The HTTPS modes use the HTTP::Tiny fork and Go fixture. They compare with
-IO::Socket::SSL using TLS 1.3 and AES-128-GCM. Pass `--no-reference` to
-omit this comparison.
-
-```sh
-perl -Ilib develop/bench-aesgcm.pl records 7
-perl -Ilib develop/bench-aesgcm.pl records 7 4097
-perl -Ilib develop/bench-aesgcm.pl https 5
-perl -Ilib develop/bench-aesgcm.pl https 5 sizes
-perl -Ilib develop/bench-aesgcm.pl download 9 --file
-```
-
-* `records` times seal and open for all three suites, including copies
-  across the Perl::Standalone::Native bridge. The byte count includes the
-  inner type and can reach 16,385. Omit it to measure four sizes and a
-  mixture under one key. The fixed inputs are for measurement only.
-* `https` tests each suite on new and reused connections. Append `short`,
-  `4` or `16` to select one case. The latter two download 10 MiB with
-  4 or 16 KiB server writes. Use `sizes` for responses from 1 KiB to
-  10 MiB. The benchmark checks the negotiated suite and response.
-* `download` tests AES-128-GCM and defaults to both 10 MiB cases.
-  Each ratio divides elapsed time by the IO::Socket::SSL median for
-  the same case. Measure [process startup](native.md#measurements)
-  separately.
-
-The optional [Node.js comparison](check-aead.pl) checks seal and open
-for all three suites. Use `vectors` to reproduce the expectations in
-[`t/aead.t`](../t/aead.t), `random` to vary inputs and check tamper
-rejection, or `all` to cover every input length from 0 through 16,385.
-
-```sh
-perl -Ilib develop/check-aead.pl vectors
-perl -Ilib develop/check-aead.pl random 1024
-perl -Ilib develop/check-aead.pl all
-```
-
-The `download`, `ktls` and `workers` modes use HTTP::Tiny's `get` by
-default. Add `--file` to stream the response through `mirror`. The timer
-includes file creation, writing, close and rename. It excludes reading
-the file back, comparing all 10,485,760 bytes and deleting the file.
-No fsync is requested. A fresh destination prevents conditional requests.
-The new-connection sample includes TCP setup, a full TLS 1.3 handshake
-and certificate verification. Reuse is checked using the server's
-connection ID. Both clients use the same ephemeral CA and IPv4 loopback.
-
-For a guest without Go, build the server for the guest on the host and
-copy it alongside the checkout. Pass `--fixture ./fixture` to any HTTPS
-mode. Change `GOARCH` to `arm64` as needed.
-
-```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o fixture develop/server.go
-```
-
-### Linux kTLS experiment
-
-The checkout includes a receive-only [kernel TLS](https://docs.kernel.org/networking/tls.html)
-subclass for LP64 Linux on x86-64 and arm64. It needs a kernel with
-`CONFIG_TLS` and the negotiated cipher, and a Perl with `syscall`. It
-does not load kernel modules explicitly. No external FFI module is used.
-
-```sh
-perl -Ilib -Idevelop/lib develop/check-ktls.pl
-perl -Ilib -Idevelop/lib develop/bench-aesgcm.pl ktls 9 --file
-```
-
-Use `check-ktls.pl require` to require successful rekeying or `reject`
-to check failure on an older kernel. Append `chacha` after the argument
-to include ChaCha20-Poly1305 where available. The default checks both
-AES suites. The HTTP benchmark offers only AES-128-GCM and uses the
-usual certificate verification. Compare `TlsRxSw` in `/proc/net/tls_stat`
-before and after the run on an otherwise idle machine.
-
-The experiment calls `Perl::Standalone::TLS::KTLS->connect` instead of the
-default class. The Perl client finishes the handshake and any partial
-record before handing the receive key, IV and next sequence number to
-the kernel. The kernel authenticates records, removes padding and can
-combine multiple application records in one read. Perl processes alerts,
-session tickets and key changes. The client continues to protect
-outgoing records with the bundled library.
-
-Use only for controlled tests. Kernel support for TLS 1.3 KeyUpdate varies.
-A failed rekey or a fragmented KeyUpdate that stalls kernel delivery ends
-the connection. The socket cannot return to ciphertext reads. Close it
-on every failure. The kernel can also hide partial records from user
-space, so the same record counting and idle checks cannot be guaranteed.
-The subclass is excluded from the distribution and never loaded by
-default.
-
-### Unix worker experiment
-
-This checkout-only benchmark uses Unix processes to authenticate and
-decrypt AES-128-GCM records in parallel with the bundled library.
-It runs in a single-threaded process and manages its own child processes.
-Use it only with the loopback fixture. Do not start it from an application
-that already owns keys, sockets, threads or a child-process manager.
-
-```sh
-perl -Ilib -Idevelop/lib develop/check-workers.pl
-perl -Ilib -Idevelop/lib develop/check-worker-stall.pl
-perl -Ilib -Idevelop/lib develop/bench-aesgcm.pl workers 9 both 8 --file
-```
-
-Use `4` or `16` instead of `both` to select one server write size. The
-last argument chooses 1 to 16 workers. The default is eight. The parent
-starts the pool before the fixture and reports startup time separately.
-HTTP timings exclude starting and stopping the pool. Account for CPU
-time and memory across all processes when evaluating these results.
-
-The parent sends each worker the current receive secret over a private
-socket pair. Each job has an explicit sequence number and at most four
-records. The parent reads ahead without blocking, up to 4 MiB and 4,096
-records per batch. It commits authenticated data in order only after
-every job succeeds. A control record, empty payload or authentication
-failure triggers ordered replay through the serial parser. A broken or
-stalled worker invalidates the connection and stops the pool. The stall
-check deliberately takes about five seconds.
-
-The pool handles one active connection at a time. Each worker holds its
-own copy of the receive key. Dropping references on a key
-change or close does not guarantee erasure from process memory. The
-ordinary client never loads this module or forks.
+An older local installation of Perl::Standalone::Native can shadow the
+runtime. Check that `perl -MPerl::Standalone::Native -e 'print $Perl::Standalone::Native::VERSION'`
+reports at least v0.2.0. The checkout includes the HTTP::Tiny fork for
+the integration tests. The TLS module itself does not depend on HTTP::Tiny.
 
 ## Reproduce the integration tests
 
-Run from the perl-standalone-tls checkout after installing the
-[runtime dependencies](#runtime-dependencies).
-
 ```sh
-mkdir -p native-build
+perl -Ilib -c lib/Perl/Standalone/TLS.pm
 perl develop/fatpack-native.pl >native-build/native-get.pl
+perl native-build/native-get.pl --check
 prove -lr t xt
 ```
 
-The normal suite stays offline. Go 1.18 or later enables the ephemeral
-loopback server in `develop/server.go`. It creates a temporary CA, requires
-TLS 1.3 and uses IPv4 loopback only. The default-backend test also requires
-IO::Socket::SSL with TLS 1.3. The standalone test uses the packed script
-built above. Published vectors, including the 1,000-step X25519 test,
-and the signed X.509 fixtures run without Go. Regenerate the latter
-with `go run t/x509/generate.go` only when
-changing the fixtures. The keys are freshly generated each time.
+The default suite stays offline. Install Go 1.18 or later for the loopback
+tests. To reuse a server binary, run `go build -o native-build/fixture develop/server.go`
+and set `STANDALONE_TLS_FIXTURE` to its absolute path. Rebuild it when
+changing the fixture. `STANDALONE_TLS_LIVE=1 prove -lv xt/live.t` makes
+public requests to GitHub and Google. It needs internet access and a PEM
+bundle.
 
-Check the TAP output for skips. The adapter tests load `lib/HTTP/Tiny.pm`.
-The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/47e738623405bdddb138c99bb0db8455d317bd23)
-declares Perl::Standalone::TLS as a prerequisite. The backend still needs to be
-selected explicitly at runtime. CI installs the runtime dependencies from
-CPAN using `META.json` and tests both checkouts together.
-Only the fork's own test suite needs a separate checkout.
-When updating the bundled copy, change `HTTP_TINY_REF` in
-`.github/workflows/ci.yaml` to match.
+| Test | What it checks |
+| --- | --- |
+| t/00_use.t | Lazy loading, public methods and configured CA paths |
+| t/native.t | Missing or damaged images, startup failures and handle lifetime |
+| t/ownership.t | Thread clones and fork on supported Perls |
+| t/client.t | Reference identities, empty trust store and pooling boundaries |
+| t/loopback.t | DNS and IP authentication, all three suites and groups, version and ALPN errors, fragmented I/O, close and truncation |
+| xt/http-tiny.t | Reuse, uploads, redirects, CONNECT, timeouts and authentication failures |
+| xt/default.t | The fork's default IO::Socket::SSL backend when installed |
+| xt/embedded-images.t | Committed images and target selection |
+| xt/native-fatpack.t | Single-script startup and loopback HTTPS with restricted module paths |
 
-### Opt-in public HTTPS checks
+The test root in `t/data/root.pem` comes from the original Go-generated
+fixture at `9ae40d3:t/x509/fixtures.json`. Only offline tests use it.
+Each live loopback server generates its own temporary CA.
 
-Only run these checks when requests to GitHub and Google are appropriate.
-The live test deliberately ignores proxies and confirms which backend
-handled each connection. It accepts a redirect as the first response.
-A separate request follows Google's redirect and checks that the client
-authenticated the hostname of every hop.
+## Updating the native client
+
+Use Rust and a C toolchain for builds. Keep the release images synchronized
+with the manifest, lockfile and adapter. Run these checks before generating
+images.
 
 ```sh
-STANDALONE_TLS_LIVE=1 prove -lv xt/live.t
+cargo fmt --manifest-path native/Cargo.toml -- --check
+cargo clippy --locked --manifest-path native/Cargo.toml -- -D warnings
 ```
 
-The PowerShell equivalent restores the previous environment setting.
-
-```powershell
-$previous = $env:STANDALONE_TLS_LIVE
-try {
-    $env:STANDALONE_TLS_LIVE = '1'
-    prove -Inative-build/deps/lib/perl5 -lv xt/live.t
-} finally {
-    $env:STANDALONE_TLS_LIVE = $previous
-}
-```
-
-Selecting `windows_live` in the CI workflow also runs `eg/get.pl` on both
-Strawberry Perl versions. It clears `SSL_CERT_FILE` for the live step to
-exercise each distribution's own CA bundle. Pushes and pull requests run
-offline tests only.
+The [CI workflow](../.github/workflows/ci.yaml) exercises committed images
+and host rebuilds separately. Use the manual `native_bundle` option to
+package all five committed libraries, verify the script digest and test
+the same file on multiple platforms. The optional artifact expires after
+seven days. A matching digest checks the transfer. Review the origin of
+the compiled code separately.
 
 ## Security expectations
 
-Treat this as experimental. Correct outputs and successful requests establish
-interoperability. They cannot establish timing safety. Even a client without a
-long-lived private key handles ephemeral secrets and traffic keys. Avoid secret-
-dependent branches and memory access. Perl's scalar conversions, allocations
-and arithmetic make constant-time guarantees difficult. Document limitations
-before recommending any deployment. See [RFC 7748 §5.1](https://www.rfc-editor.org/rfc/rfc7748#section-5.1)
-and [RFC 9846 Appendix C](https://www.rfc-editor.org/rfc/rfc9846.html#appendix-C).
+Keep verification mandatory and use the original requested host for
+server authentication, including through proxies. Preserve the distinction
+between a clean close and an abrupt TCP EOF. After a fatal TLS or I/O
+error, discard the connection. Never send pending HTTP bytes to an
+unauthenticated peer. Keep trace logging of secrets disabled.
 
-## Maintaining the distrust list
-
-`Distrust.pm` rejects a small set of compromised public keys. Apply this
-check to every certificate supplied by the peer and to each potential
-anchor in the local PEM file. A blocked local anchor is skipped. A blocked
-peer certificate fails the handshake. Keep the CA bundle current as well.
-This list has no online updater and does not cover general revocation or
-the time-dependent trust policies of platform root stores.
-
-For each addition, document the incident and the affected public keys,
-verify the original certificate fingerprint against the issuer's list,
-then compare the SPKI digest with an independent published source.
-The digest covers the DER SubjectPublicKeyInfo including its algorithm
-identifier. For example, given a verified public CA certificate in
-`intermediate.crt`, the following commands reproduce the entry and its
-public test fixture.
-
-```sh
-openssl x509 -in intermediate.crt -noout -fingerprint -sha256
-openssl x509 -in intermediate.crt -pubkey -noout |
-  openssl pkey -pubin -outform der > spki.der
-openssl dgst -sha256 spki.der
-openssl base64 -A -in spki.der
-```
-
-Update `t/distrust.t` and the development log alongside the list.
-`t/x509.t` independently checks that leaf, issuer and trust-anchor keys
-are all subject to the policy. Do not add a name-based exception.
+Review dependency updates, the native loader, the FFI lifetime and
+verification policies independently. A successful test run demonstrates
+interoperability within the test matrix. It cannot establish timing
+safety, guaranteed erasure or suitability for sensitive applications.
 
 ## Working conventions
 

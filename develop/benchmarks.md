@@ -73,9 +73,9 @@ case. The second batch tested rustls first to vary the order.
 
 | Request | 9ae40d3, new | rustls, new | 9ae40d3, reused | rustls, reused |
 | --- | ---: | ---: | ---: | ---: |
-| Short GET | 2.992 ms | 1.858 ms | 0.192 ms | 0.171 ms |
-| 10 MiB, 4 KiB writes | 34.858 ms | 22.994 ms | 31.698 ms | 21.088 ms |
-| 10 MiB, 16 KiB writes | 24.829 ms | 20.906 ms | 21.933 ms | 19.030 ms |
+| Short GET | 3.157 ms | 1.773 ms | 0.202 ms | 0.167 ms |
+| 10 MiB, 4 KiB writes | 33.605 ms | 22.181 ms | 30.440 ms | 21.093 ms |
+| 10 MiB, 16 KiB writes | 25.118 ms | 21.082 ms | 21.483 ms | 19.008 ms |
 
 Starting a new process for one small request costs more with the larger
 standalone script. Startup varied more than in-process transfers, so each
@@ -85,12 +85,11 @@ peak RSS measurements.
 
 | Packed targets | 9ae40d3, startup + GET | rustls, startup + GET | 9ae40d3, RSS | rustls, RSS |
 | --- | ---: | ---: | ---: | ---: |
-| macOS arm64 | 107.70 ms | 160.48 ms | 18.61 MiB | 24.33 MiB |
-| All five | 106.54 ms | 148.33 ms | 18.88 MiB | 28.30 MiB |
+| macOS arm64 | 104.33 ms | 143.60 ms | 18.61 MiB | 24.36 MiB |
+| All five | 104.50 ms | 146.82 ms | 18.83 MiB | 28.28 MiB |
 
-The rustls script was 1,156,726 bytes for macOS arm64 and 5,732,838 bytes
+The rustls script was 1,156,465 bytes for macOS arm64 and 5,732,577 bytes
 for all five targets. Including only the host saved about 4 MiB of peak
-RSS. Startup times were noisy on this shared machine. For rustls, batch
-medians ranged from 136 to 231 ms for the host and 142 to 239 ms for all
-five targets. The timing difference between these package sizes is
-inconclusive.
+RSS. For rustls, batch medians ranged from 140 to 147 ms for the host and
+143 to 148 ms for all five targets. The ranges overlap. The clearest
+benefits of selecting a single target are lower memory use and file size.

@@ -1,7 +1,8 @@
 # Development log
 
-These entries are chronological. For the current status and next steps,
-see the [roadmap](roadmap.md#remaining-work).
+These entries are chronological. Earlier paths and links refer to the
+checkout at the time. For the current status and next steps, see the
+[roadmap](roadmap.md#remaining-work).
 
 ## 2026-12-28 — Initial design and interoperability checks
 
@@ -1323,3 +1324,70 @@ Earlier entries retain the names used at the time.
 Both offline suites passed on macOS arm64 with Perl 5.24.4 and 5.44.0.
 The new CLI reproduced the renamed image module from all five existing
 libraries. Run the cross-platform CI jobs once the fork commit is available.
+
+## 2026-12-30 — Move the TLS client to rustls and AWS-LC
+
+The [Rust library](../native/src/lib.rs) now delegates the handshake,
+certificate and hostname verification, record processing, key schedule
+and cryptography to rustls 0.23.49, rustls-webpki 0.103.17 and AWS-LC
+through aws-lc-rs 1.20.0. The last Perl implementation is at `9ae40d3`.
+Removing the old implementation also removes a second verification
+policy and the need to maintain our own cryptographic code. The Perl
+socket API, explicit PEM bundles, deadlines and HTTP::Tiny integration
+remain. Perl::Standalone::Native 0.2.0 already supports the two byte
+strings needed by the adapter.
+
+TLS 1.3 and the three existing AEAD suites remain enabled. The client
+offers X25519 first and supports P-256 and P-384 on HelloRetryRequest.
+Verification is mandatory. The [certificate policy](native.md#certificate-policy)
+now follows webpki, including differences in the handling of Key Usage,
+TLS Feature and unused peer certificates. General revocation checking
+remains outside this profile. No traffic keys pass into Perl. The
+integration still needs an independent review, particularly of the
+native loader, handle lifetime and handling of application plaintext.
+
+### Size and platform costs
+
+The embedded column counts the complete compressed, Base64-encoded
+`.pm` file in Git. The raw column measures the shared library after
+decoding. The previous column uses the same module paths at `9ae40d3`.
+
+| Target | Previous .pm (bytes) | Raw (bytes) | Embedded .pm (bytes) | Embedded MiB |
+| --- | ---: | ---: | ---: | ---: |
+| darwin_amd64 | 45,083 | 1,757,168 | 1,169,536 | 1.115 |
+| darwin_arm64 | 40,349 | 1,405,136 | 1,005,003 | 0.958 |
+| linux_amd64 | 54,941 | 2,028,632 | 1,255,049 | 1.197 |
+| linux_arm64 | 54,394 | 1,619,552 | 1,078,431 | 1.028 |
+| windows_amd64 | 52,075 | 1,678,336 | 1,057,021 | 1.008 |
+
+Only macOS arm64 fits the one MiB goal. Keep the full verifier, platform
+support, unwinding at the FFI boundary and existing Perl loader. The
+default five-target script grew from 439,589 to 5,732,577 bytes, including
+the bridge modules, application and third-party notices. Selecting only
+macOS arm64 reduces it to 1,156,465 bytes. Only the host libraries are
+decompressed. See [benchmarks](benchmarks.md) for the startup, memory
+and transfer costs.
+
+The [Linux builds](linux.md) use glibc with a maximum required symbol
+version of GLIBC_2.17. The supported baseline is glibc 2.26. We tested
+both on glibc 2.24 with Debian 9.13 Perl 5.24.1, using QEMU for amd64.
+There is no musl image. The [Windows build](windows.md) uses MinGW-w64.
+The macOS builds use deployment target 11.0. With the same reference
+toolchains, independent build directories yielded identical library bytes
+for all five targets. See [build and verification](native.md#build-and-verify)
+for the procedure and [digests](images.sha256).
+
+### Verification
+
+The [five-target script](https://github.com/skaji/perl-standalone-tls/actions/runs/52742423800)
+passed startup, verified HTTPS and negative certificate tests on both
+Linux architectures, Intel macOS and Windows amd64. The same script
+passed locally with system Perl on macOS arm64. The module and HTTP
+integration tests also ran locally with Perl 5.24.4 and 5.44.0, including
+threaded builds. The live tests covered GitHub and Google. Local tests
+now exercise both retry groups, IP subject alternative names without SNI,
+rejection of TLS 1.2 and incompatible ALPN, and a split record header.
+
+For future releases, rebuild from the lockfile and inspect changes to the
+verification policy and required runtime symbols. Run the offline suite,
+the HTTP::Tiny fork's tests and the single-script matrix before publishing.

@@ -19,35 +19,18 @@ interface or for a fresh review of the integrated diff. Keep small edits and
 tightly coupled decisions with the lead. If fewer agents are available, do
 the same checks sequentially.
 
-### First assignment example
-
-For the first milestone, the lead defines the HKDF interface and owns the
-integration test for the RFC 8448 handshake traffic secrets.
+### Example assignments
 
 | Owner | Work | Evidence |
 | --- | --- | --- |
-| Implementation agent | Implement Extract and Expand using core Digest::SHA | Focused checks on both target Perls |
-| Test agent | Write an independent RFC 5869 test file | Published SHA-256 outputs, empty salt and info, multi-block output and rejection above 255 hash blocks |
-| Lead | Implement TLS labels and transcript handling, then integrate | Both client and server secrets match RFC 8448 §3 byte for byte |
+| Adapter maintainer | Update the Rust adapter or Perl command protocol | Error reporting, partial I/O and handle lifetime tests |
+| Build maintainer | Rebuild target libraries with the locked dependencies | Exports, minimum libc and byte comparison with a clean rebuild |
+| Integration tester | Exercise the packed script and HTTP adapter | Verified transfers and no HTTP traffic after failed authentication |
 
-The test agent can prepare expected values before the implementation exists.
-Run the new tests against the combined code before counting them as passed.
-Never generate expected bytes with the code under test. If results differ,
-resolve the discrepancy against the specification and retain a regression test.
-
-### Later assignments
-
-* Once the trace inputs are fixed, X25519 and AES-GCM can proceed independently.
-  The lead checks both against the same recorded handshake.
-* Give one person or agent ownership of handshake state, transcript updates
-  and key transitions. A separate agent can test fragmented records, bad
-  authentication tags and unexpected message ordering.
-* Split certificate parsing, signature verification and path validation only
-  after agreeing on the data passed between them. Have a different agent
-  check that failed verification prevents HTTP data from being sent.
-* For HTTP::Tiny, one agent can build the Go loopback fixture while another
-  works on the fork's socket adapter. The lead runs both repositories together
-  and checks which TLS backend actually handled the request.
+For a new handshake profile, keep rustls responsible for authentication
+and protocol negotiation. Test the resulting behavior against an
+independent server. For dependency updates, check changes in certificate
+policy, runtime requirements, license notices, size and startup cost.
 
 ## Keep concurrent edits isolated
 
