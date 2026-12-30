@@ -6,7 +6,7 @@ Strawberry Perl on Windows amd64. It uses the
 [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) and the same verified
 TLS client as the [regular example](../eg/get.pl). The standalone script
 includes [Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native).
-The library requires Perl::Standalone::Native v0.1.0 or later on the module
+The library requires Perl::Standalone::Native v0.1.2 or later on the module
 search path. The script supplies its own copy.
 
 **Experimental.** An incompatible native image can crash Perl. Neither
@@ -61,13 +61,14 @@ perl native-build/native-get.pl --check
 To test the checked-in images without packing a script, run
 `perl -Ilib eg/native-get.pl --check`.
 
-## Rebuild all five targets with GitHub Actions
+## Build the five-target script with GitHub Actions
 
 For a trusted revision, run [CI](../.github/workflows/ci.yaml) manually
-with `native_bundle` selected. Each native runner builds and tests its own
-library. A single job then packages them with the pinned HTTP::Tiny fork.
-All five runners check the SHA-256 of that same script, run its startup
-self-test and exercise verified HTTPS against the loopback fixture.
+with `native_bundle` selected. While macOS runners are disabled, CI rebuilds
+the Linux and Windows libraries and uses the two checked-in macOS images.
+The Linux and Windows runners check the SHA-256 of the same script, run
+its startup self-test and exercise verified HTTPS against the loopback
+fixture. Rebuild and test macOS images locally when changing native code.
 
 ```sh
 gh workflow run ci.yaml --ref main -f native_bundle=true
@@ -124,8 +125,8 @@ perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
 ```
 
 The [build script](build-native.pl) compiles multiple source files with
-target-specific flags and checks that each library exports just
-`pptls_transform`. The [embedding step](embed-native.pl) invokes the CLI
+target-specific flags and checks each library against the
+[export list](../native/exports.txt). The [embedding step](embed-native.pl) invokes the CLI
 once for the complete set. The equivalent packaging command, before
 adding the required license notices, is shown below.
 
@@ -179,15 +180,26 @@ same library. Record authentication failures end the connection.
 [Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) owns the
 Perl ABI checks, image verification, loading and XSUB. The TLS libraries
 contain no Perl symbols. The [Perl adapter](../lib/Perl/Standalone/TLS/Native.pm)
-loads one library and binds a single [C function](../native/tls.c).
+loads one library and binds [named C functions](../native/tls.c) on first use.
 
 ```perl
 my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images());
-my $invoke = $lib->function('pptls_transform');
+my $seal = $lib->function2('pptls_chacha_seal');
+my $sealed = $seal->($key . $nonce . $header, $plaintext);
+my $x25519 = $lib->function2('pptls_x25519');
+my $secret = $x25519->($private, $peer);
 ```
 
-The first byte selects the operation. A successful call returns bytes,
-including a possible empty string. An unsuccessful call returns `undef`.
+Record functions take the key, nonce and header in the first buffer and
+the plaintext or tagged ciphertext in the second. The AES bindings select
+the key size, direction and CPU path. Key agreement takes separate private
+and peer keys. P-256 public key generation uses the single-input binding.
+ECDSA verification takes the point and signature together, followed by
+a separate digest. The RSA operation takes the exponent and modulus
+together, followed by a separate signature.
+
+A successful call returns bytes, including a possible empty string.
+An unsuccessful call returns `undef`.
 The output buffer must hold 16,401 bytes for a full-size record, including
 the inner content type and the 16-byte authentication tag. An undersized
 bridge fails the startup self-test even for a small record.

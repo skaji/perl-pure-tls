@@ -30,18 +30,18 @@ aesni_run(const br_block_ctr_class *const *ctx, const void *iv, uint32_t cc,
 
 size_t
 native_aesgcm(const unsigned char *in, size_t len,
+              const unsigned char *payload, size_t payload_len,
               unsigned char *out, size_t capacity,
               size_t key_len, int seal, int hardware)
 {
-    if (!in || !out || (key_len != 16 && key_len != 32)
+    if (!in || !payload || !out || (key_len != 16 && key_len != 32)
             || (seal != 0 && seal != 1) || (hardware != 0 && hardware != 1))
         return SIZE_MAX;
 
-    size_t prefix = key_len + NONCE + HEADER;
-    size_t overhead = prefix + (seal ? 0 : TAG);
-    if (len < overhead || len - overhead > MAX_INNER)
+    size_t overhead = seal ? 0 : TAG;
+    if (len != key_len + NONCE + HEADER || payload_len < overhead || payload_len - overhead > MAX_INNER)
         return SIZE_MAX;
-    size_t n = len - overhead;
+    size_t n = payload_len - overhead;
     size_t result_len = n + (seal ? TAG : 0);
     if (capacity < result_len)
         return SIZE_MAX;
@@ -80,13 +80,13 @@ native_aesgcm(const unsigned char *in, size_t len,
 
     /* BearSSL operates in place. Keep decrypted data private until the
      * full tag has been verified, including for empty messages. */
-    br_copy(data, in + prefix, n);
+    br_copy(data, payload, n);
     br_gcm_run(&gcm, seal, data, n);
     int ok = 1;
     if (seal)
         br_gcm_get_tag(&gcm, data + n);
     else
-        ok = br_gcm_check_tag(&gcm, in + len - TAG) != 0;
+        ok = br_gcm_check_tag(&gcm, payload + n) != 0;
     if (ok)
         br_copy(out, data, result_len);
     native_wipe(data, result_len);

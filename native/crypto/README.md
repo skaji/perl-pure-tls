@@ -11,7 +11,7 @@ The client needs neither a system copy of BearSSL nor OpenSSL. See the
 ## AES-128-GCM and AES-256-GCM
 
 The [adapter](aead.h) accepts a 16- or 32-byte key, a 12-byte nonce,
-a 5-byte record header and the data, concatenated in that order.
+and a 5-byte record header in one buffer. A second buffer holds the data.
 The caller checks the individual field lengths. Sealing appends a
 16-byte tag to the ciphertext. Opening requires the same format.
 Plaintext can contain up to 16,385 bytes including the inner type.
@@ -48,9 +48,9 @@ both success and failure.
 
 On a P-256 retry, Perl samples a private scalar and validates the peer
 point before key agreement. The [adapter](p256.c) checks the scalar
-range and uses the same BearSSL i31 implementation as ECDSA. Operation
-14 takes a 32-byte big-endian scalar and returns a 65-byte uncompressed
-public key. Operation 15 also takes a 65-byte uncompressed peer point.
+range and uses the same BearSSL i31 implementation as ECDSA. `pptls_p256_public`
+takes a 32-byte big-endian scalar and returns a 65-byte uncompressed
+public key. `pptls_p256` also takes a 65-byte uncompressed peer point.
 It checks the multiplier's success flag before returning the 32-byte
 X coordinate, preserving leading zeros. The adapter clears its temporary
 scalar limbs and point. Copies may remain in Perl or on the native stack.

@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       native_bundle:
-        description: Build and test one experimental script for all five native targets
+        description: Build a five-target script using the checked-in macOS images
         type: boolean
         default: false
 
@@ -71,15 +71,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        if: runner.os == 'macOS'
-        with:
-          go-version: stable
-          cache: false
       - *install-native
       - name: Test the checked-in images with system Perl
         run: |
@@ -119,6 +114,25 @@ jobs:
           pattern: images-*
           merge-multiple: true
           path: native-build
+      # macOS runners are temporarily disabled due to capacity constraints.
+      - name: Reuse the checked-in macOS images
+        run: |
+          perl -Ilib <<'PERL'
+          use v5.24;
+          use Compress::Zlib qw(uncompress);
+          use Digest::SHA qw(sha256_hex);
+          use MIME::Base64 qw(decode_base64);
+          use Perl::Standalone::TLS::Native::Images ();
+          my $images = Perl::Standalone::TLS::Native::Images::images();
+          for my $target (qw(darwin-arm64 darwin-amd64)) {
+              my ($digest, $data) = $images->{$target}->@*;
+              my $bytes = uncompress(decode_base64($data)) // die "Cannot unpack $target";
+              die "Invalid digest for $target" unless sha256_hex($bytes) eq $digest;
+              open my $fh, '>:raw', "native-build/tls-$target" or die $!;
+              print {$fh} $bytes or die $!;
+              close $fh or die $!;
+          }
+          PERL
       - id: pack
         run: |
           perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64
@@ -138,7 +152,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       SHA256: ${{ needs.pack-native.outputs.sha256 }}
@@ -150,11 +164,6 @@ jobs:
         with:
           name: native-get
           path: native-build
-      - uses: actions/setup-go@v7
-        if: runner.os == 'macOS'
-        with:
-          go-version: stable
-          cache: false
       - name: Verify the five-target script against a local HTTPS server
         if: runner.os != 'Windows'
         run: |

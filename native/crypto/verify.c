@@ -4,12 +4,12 @@
 /* Uncompressed point, fixed-width r and s, then SHA-256 or SHA-384.
  * The certificate signature hash can differ from the curve size. */
 int
-native_ecdsa(const unsigned char *in, size_t len, int p384)
+native_ecdsa(const unsigned char *in, size_t len, const unsigned char *digest, size_t digest_len)
 {
-    size_t width = p384 ? 48 : 32;
-    size_t prefix = 1 + 4 * width;
-    if ((len != prefix + 32 && len != prefix + 48) || in[0] != 4)
+    if ((len != 129 && len != 193) || in[0] != 4 || (digest_len != 32 && digest_len != 48))
         return 0;
+    int p384 = len == 193;
+    size_t width = p384 ? 48 : 32;
 
     unsigned char point[97];
     br_ec_public_key pk = {
@@ -17,17 +17,17 @@ native_ecdsa(const unsigned char *in, size_t len, int p384)
     };
     br_copy(point, in, pk.qlen);
     return br_ecdsa_i31_vrfy_raw(&br_ec_prime_i31,
-        in + prefix, len - prefix, &pk, in + pk.qlen, 2 * width);
+        digest, digest_len, &pk, in + pk.qlen, 2 * width);
 }
 
 /* Four-byte big-endian exponent, then equal-width modulus and signature.
  * BearSSL replaces the signature with the full-width encoded message. */
 size_t
-native_rsa(const unsigned char *in, size_t len, unsigned char *out, size_t capacity)
+native_rsa(const unsigned char *in, size_t len, const unsigned char *signature,
+           size_t width, unsigned char *out, size_t capacity)
 {
-    if (len < 4 + 2 * 256 || len > 4 + 2 * 512 || (len & 1))
+    if (width < 256 || width > 512 || len != 4 + width)
         return SIZE_MAX;
-    size_t width = (len - 4) / 2;
     uint32_t e = br_dec32be(in);
     if (capacity < width || e < 3 || e > 0x7fffffff || !(e & 1)
         || !in[4] || (width == 256 && in[4] < 128) || !(in[3 + width] & 1))
@@ -36,7 +36,7 @@ native_rsa(const unsigned char *in, size_t len, unsigned char *out, size_t capac
     unsigned char exponent[4], modulus[512];
     br_copy(exponent, in, 4);
     br_copy(modulus, in + 4, width);
-    br_copy(out, in + 4 + width, width);
+    br_copy(out, signature, width);
     br_rsa_public_key pk = { modulus, width, exponent, 4 };
     return br_rsa_i31_public(out, width, &pk) ? width : SIZE_MAX;
 }

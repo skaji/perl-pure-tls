@@ -1,0 +1,15 @@
+pptls_aes128_open
+pptls_aes128_open_portable
+pptls_aes128_seal
+pptls_aes128_seal_portable
+pptls_aes256_open
+pptls_aes256_open_portable
+pptls_aes256_seal
+pptls_aes256_seal_portable
+pptls_chacha_open
+pptls_chacha_seal
+pptls_ecdsa_verify
+pptls_p256
+pptls_p256_public
+pptls_rsa_public
+pptls_x25519

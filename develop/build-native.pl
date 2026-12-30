@@ -39,6 +39,10 @@ my sub capture (@args) {
     return $out;
 }
 
+open my $symbols, '<', 'native/exports.txt' or die "Read TLS exports: $!";
+chomp(my @expected = <$symbols>);
+close $symbols;
+
 my sub inspect ($path) {
     my ($imports, $exports);
     if ($windows) {
@@ -46,10 +50,10 @@ my sub inspect ($path) {
         my $info = capture($prefix . 'objdump', '-p', $path);
         die "Expected AMD64 DLL" unless $info =~ /file format pei-x86-64/ && $info =~ /^\s+DLL\s*$/m;
         die "Unexpected DLL import: $1" if $info =~ /DLL Name:\s+(\S+)/;
-        die "Expected a single pptls_transform export"
-            unless $info =~ /Export Address Table\s+0*1\s*$/m && $info =~ /\bpptls_transform\s*$/m;
-        say "$path: " . (-s $path) . " bytes, exports pptls_transform";
-        return;
+        my ($count) = $info =~ /Export Address Table\s+([0-9a-fA-F]+)\s*$/m;
+        die "Unexpected export count" unless defined $count && hex($count) == @expected;
+        $exports = join ' ', $info =~ /\b(pptls_\w+)\s*$/mg;
+        $imports = '';
     } elsif ($darwin) {
         $exports = capture('nm', '-gjU', $path);
         $exports =~ s/^_//mg;
@@ -64,9 +68,9 @@ my sub inspect ($path) {
         die "Unexpected dependency: $dynamic" if $dynamic =~ /NEEDED|VERNEED|TEXTREL/;
         $imports = capture($prefix . 'nm', '-D', '-uj', $path);
     }
-    die "Unexpected exports: $exports" unless $exports =~ /\Apptls_transform\s*\z/;
+    die "Unexpected exports: $exports" unless join(' ', sort split ' ', $exports) eq "@expected";
     die "Unexpected imports: $imports" if $imports =~ /\S/;
-    say "$path: " . (-s $path) . " bytes, exports pptls_transform";
+    say "$path: " . (-s $path) . " bytes, " . scalar(@expected) . " TLS exports";
 }
 
 my @platform = $darwin ? ('-arch', $cpu, '-mmacosx-version-min=11.0') : ();
