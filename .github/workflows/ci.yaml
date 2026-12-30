@@ -137,6 +137,11 @@ jobs:
         with:
           name: native-get
           path: native-build
+      - uses: actions/setup-go@v7
+        if: runner.os == 'macOS'
+        with:
+          go-version: stable
+          cache: false
       - name: Verify the five-target script against a local HTTPS server
         if: runner.os != 'Windows'
         run: |
