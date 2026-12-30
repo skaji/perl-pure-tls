@@ -1,0 +1,19 @@
+[package]
+name = "perl-standalone-tls"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+name = "standalone_tls"
+crate-type = ["cdylib"]
+
+[dependencies]
+rustls = { version = "=0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
+
+[profile.small]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"

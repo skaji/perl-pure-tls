@@ -9,8 +9,8 @@ ok !exists $INC{'Math/BigInt.pm'}, 'loading TLS does not require Math::BigInt';
 can_ok 'Perl::Standalone::TLS', qw(connect ca_file version cipher_suite read write pending eof shutdown reusable timeout);
 ok !$INC{'IO/Socket/SSL.pm'} && !$INC{'Net/SSLeay.pm'}, 'load without an external TLS library';
 {
-    local $ENV{SSL_CERT_FILE} = 't/data/rfc8448.txt';
-    is(Perl::Standalone::TLS->ca_file, 't/data/rfc8448.txt', 'configured bundle path');
+    local $ENV{SSL_CERT_FILE} = 't/data/root.pem';
+    is(Perl::Standalone::TLS->ca_file, 't/data/root.pem', 'configured bundle path');
     is(Perl::Standalone::TLS->ca_file('t/00_use.t'), 't/00_use.t', 'explicit path takes priority');
     ok !eval { Perl::Standalone::TLS->ca_file('t'); 1 }, 'reject non-file';
     local $ENV{SSL_CERT_FILE} = 'no-such-bundle';

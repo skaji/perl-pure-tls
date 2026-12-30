@@ -66,7 +66,7 @@ my $expected = pack('C*', 0 .. 255) x 256;
 {
     my ($status, $body, $log) = get($server->url . 'large');
     is $status, 0, 'verified GET succeeds' or diag $log;
-    like $log, qr/^TLS records and X25519: native\r?$/m, 'standalone client loaded native code';
+    like $log, qr/^TLS: rustls with AWS-LC\r?$/m, 'standalone client loaded native code';
     ok $body eq $expected, 'return only the 64 KiB binary body';
 }
 

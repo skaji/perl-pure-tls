@@ -39,16 +39,15 @@ sub timeout ($self, $seconds) {
 
 sub version ($self) { return 'TLSv1.3' }
 sub cipher_suite ($self) { return $self->{cipher_suite} }
-sub pending ($self) { return $self->{failed} ? 0 : $self->{client}->pending }
-sub eof ($self)     { return !$self->{failed} && !$self->pending && $self->{client}->eof }
-
 my sub tid () { return threads->can('tid') ? threads->tid : 0 }
+my sub owner ($self) { return $$ == $self->{pid} && tid() == $self->{tid} }
+my sub active ($self) { return !$self->{failed} && owner($self) }
+
+sub pending ($self) { return active($self) ? $self->{client}->pending : 0 }
+sub eof ($self)     { return active($self) && !$self->{client}->pending && $self->{client}->eof }
 
 # Do not pool a socket with unread data, even a prefix of a TLS record.
-sub reusable ($self) {
-    return !$self->{failed} && $$ == $self->{pid} && tid() == $self->{tid}
-        && $self->{client}->idle;
-}
+sub reusable ($self) { return active($self) && $self->{client}->idle }
 
 # Strawberry Perl 5.24 exposes CLOCK_MONOTONIC but not clock_gettime.
 my $monotonic = eval {
@@ -116,7 +115,7 @@ my sub receive ($self) {
 my sub operation ($self, $code) {
     die "TLS connection failed" if $self->{failed};
     die "Cannot share a TLS connection across processes or threads"
-        if $$ != $self->{pid} || tid() != $self->{tid};
+        unless owner($self);
     local $SIG{PIPE} = 'IGNORE';
     local $self->{deadline} = now() + $self->{timeout};
     my $blocking = $self->{fh}->blocking(0);
@@ -148,7 +147,7 @@ sub connect ($class, %options) {
             receive($self);
             die "TLS server closed during handshake" if $self->{client}->eof;
         }
-        $self->{cipher_suite} = $self->{client}{suite}{name};
+        $self->{cipher_suite} = $self->{client}{cipher_suite};
     });
     return $self;
 }
@@ -207,32 +206,27 @@ Perl::Standalone::TLS - Experimental TLS 1.3 client for Linux, macOS and Windows
 
 =head1 DESCRIPTION
 
-This experimental client requires Perl 5.24 or later, L<Perl::Standalone::Native>,
-and a trusted PEM root bundle. Linux and macOS use
-F</dev/urandom> for entropy. On Windows, use Strawberry Perl with
-L<Win32::API> for C<BCryptGenRandom> and L<Mozilla::CA> for the default
-bundle.
-
-It offers TLS 1.3 and HTTP/1.1 via ALPN. Key exchange uses X25519 or P-256
-after a HelloRetryRequest. Cipher suites in preference order are
-C<TLS_AES_128_GCM_SHA256>, C<TLS_CHACHA20_POLY1305_SHA256> and
-C<TLS_AES_256_GCM_SHA384>. Server authentication uses ECDSA with P-256 or
-P-384, or RSA-PSS with an RSA key of 2048 to 4096 bits. Certificate chains
-may mix these key types and may also use RSA PKCS#1 v1.5 signatures.
+This experimental TLS 1.3 client requires Perl 5.24 or later,
+L<Perl::Standalone::Native> and a trusted PEM root bundle. It offers
+HTTP/1.1 via ALPN and uses X25519, P-256 or P-384 for key exchange.
+Cipher suites in preference order are C<TLS_AES_128_GCM_SHA256>,
+C<TLS_CHACHA20_POLY1305_SHA256> and C<TLS_AES_256_GCM_SHA384>.
 
 =head1 NATIVE CODE
 
-The client uses bundled native code for AES-GCM, ChaCha20-Poly1305,
-X25519 and P-256 key exchange, ECDSA verification and RSA public-key operations.
-Supported targets are compatible 64-bit Perls on Linux and macOS
-(amd64 and arm64) and 64-bit Strawberry Perl on Windows (amd64).
-See L<Perl::Standalone::Native/PLATFORMS> for Perl ABI requirements.
+The bundled rustls client handles the TLS protocol, server authentication
+and traffic keys. It uses rustls-webpki for certificate validation and
+AWS-LC for cryptography. Supported targets are compatible 64-bit Perls
+on Linux with glibc 2.26 or later and macOS (amd64 or arm64), and
+64-bit Strawberry Perl on Windows (amd64). No separate OpenSSL or Rust
+installation is required. See L<Perl::Standalone::Native/PLATFORMS>
+for Perl ABI requirements.
 
-The first connection loads the native libraries and runs self-tests
-before sending ClientHello. An unsupported platform, a loading error or
-a failed self-test raises an exception. Subsequent connections reuse the
-tested code. Loading this module or looking up a CA file does not load
-the embedded libraries.
+The first connection loads the bridge and the library for the host,
+checks SHA-256 and calls the random generator before sending ClientHello.
+An unsupported platform, a loading error or a failed check raises an
+exception. Loading this module or locating a CA bundle does not load
+the native libraries.
 
 Linux tries an anonymous memory file first. macOS and the Linux fallback
 use temporary files under F</tmp>. Windows keeps the bridge and TLS DLLs
@@ -259,9 +253,9 @@ C<SSL_CERT_FILE>, then L<Mozilla::CA> on Windows or common system bundle
 locations on Unix. It does not use the Windows certificate store. An unreadable
 configured file is an error. C<Perl::Standalone::TLS-E<gt>ca_file($path)> returns
 the selected path. Verification cannot be disabled. Keep the CA bundle and
-this module current. The module rejects eight compromised eMudhra intermediate
-public keys even with older bundles. It does not fetch revocation updates
-or inherit browser or platform distrust policies.
+this module current. Certificate policy follows the bundled rustls-webpki
+version. It does not fetch revocation updates or inherit browser or
+platform distrust policies.
 
 C<timeout> sets an I/O deadline in seconds for each operation, default 60.
 C<< $tls->timeout($seconds) >> changes it. The client temporarily uses
@@ -283,8 +277,7 @@ The caller must encode character data first.
 =head2 shutdown
 
 Send close_notify without closing the socket. Reads may continue.
-The client handles peer KeyUpdate messages, rotates its own sending keys
-before the record limit and discards session tickets.
+rustls handles key updates. Session resumption is disabled.
 
 =head2 version
 
@@ -307,8 +300,8 @@ or authentication error. The client does not send fatal alerts on every
 error. It supports a subset of X.509 and does not check CRLs or OCSP.
 It sends an empty certificate list when asked for client authentication.
 Servers requiring a client certificate cannot be used. TLS 1.2, session
-resumption and 0-RTT are unsupported. No constant-time guarantee or
-independent security audit is available. Do not use this module to protect
+resumption and 0-RTT are unsupported. This integration has not had an independent security audit.
+It does not guarantee constant-time execution or erasure of plaintext copies. Do not use this module to protect
 sensitive data.
 
 =cut

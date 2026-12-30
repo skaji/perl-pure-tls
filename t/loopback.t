@@ -87,8 +87,8 @@ my %failure = (
     'untrusted' => qr/trust|signature/i,
     'missing-intermediate' => qr/intermediate|issuer|trust/i,
     'bad-signature' => qr/signature/i,
-    'wrong-key' => qr/RSA|CertificateVerify/i,
-    'wrong-ec-key' => qr/ECDSA|CertificateVerify/i,
+    'wrong-key' => qr/BadSignature/i,
+    'wrong-ec-key' => qr/BadSignature/i,
 );
 for my $case (sort keys %failure) {
     my $socket = socket_for($case);
@@ -112,7 +112,7 @@ for my $case (
 ) {
     my ($name, $id, $expected) = $case->@*;
     no warnings 'redefine';
-    local *Perl::Standalone::TLS::Wire::offered_suites = sub () { return $id };
+    local *Perl::Standalone::TLS::Client::_only_suite = sub () { return $id };
     my $socket = socket_for($name);
     my $client = handshake($socket);
     is $client->cipher_suite, $expected, "$name negotiated $expected";

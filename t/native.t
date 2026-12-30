@@ -13,9 +13,7 @@ my $file = "Perl/Standalone/TLS/Native/Images/$target.pm";
 my $module = "$images\::$target";
 
 my sub start () {
-    no warnings 'redefine';
-    local *Perl::Standalone::TLS::Random::bytes = sub { return 'x' x 64 };
-    return Perl::Standalone::TLS::Client->new('example.org', 'unused');
+    return Perl::Standalone::TLS::Client->new('example.org', 't/data/root.pem');
 }
 
 # Failure to initialize must stop the connection before ClientHello.
@@ -38,47 +36,31 @@ require $file;
 
 {
     no warnings 'redefine';
-    local *Perl::Standalone::TLS::Native::x25519 = sub { return "\0" x 32 };
+    local *Perl::Standalone::TLS::Native::call = sub { die "self-test failed\n" };
     eval { $class->instance('file') };
-    like $@, qr/Native X25519 self-test failed/, 'reject an incorrect known answer';
+    like $@, qr/self-test failed/, 'reject a failed startup check';
     eval { start() };
-    like $@, qr/Native X25519 self-test failed/, 'never cache an untested binding';
+    like $@, qr/self-test failed/, 'never cache a binding after failed startup';
 }
 
-my $checks = 0;
-my $self_test = \&Perl::Standalone::TLS::Native::self_test;
-{
-    no warnings 'redefine';
-    local *Perl::Standalone::TLS::Native::self_test = sub { ++$checks; goto &$self_test };
-    for (1 .. 2) {
-        my $client = start();
-        ok length($client->drain), 'queue ClientHello after successful initialization';
-    }
-}
-is $checks, 1, 'two connections share one successful self-test';
-
-my $lib = Perl::Standalone::Native->load($images);
 my $native = $class->instance;
-is $class->instance, $native, 'reuse the tested TLS bindings';
-is_deeply [grep { m{^Perl/Standalone/TLS/Native/Images/} } keys %INC], [$file], 'only load the host TLS image';
-is $native->{x25519}->('x' x 31, 'y' x 33), undef, 'reject unequal X25519 key widths';
-is $native->{x25519}->('x' x 32, 'y' x 31), undef, 'reject truncated X25519 peer key';
+is $class->instance, $native, 'cache the working binding';
+is_deeply [grep { m{^Perl/Standalone/TLS/Native/Images/} } keys %INC], [$file], 'only the host image';
 
-for my $case (['aes128', 16], ['aes256', 32], ['chacha', 32]) {
-    my ($name, $key_len) = @$case;
-    my $suffix = $name eq 'chacha' ? '' : '_portable';
-    my ($seal, $open) = map { $lib->function2("pptls_${name}_$_$suffix") } qw(seal open);
-    my $params = ("\0" x ($key_len + 12)) . pack('Cnn', 23, 0x0303, 17);
-    my $sealed = $seal->($params, 'x');
-    is $open->($params, $sealed), 'x', "$name record round trip";
-    is $seal->($params . 'x', ''), undef, 'reject payload bytes in the prefix';
-    is $seal->(substr($params, 0, -1), substr($params, -1) . 'x'), undef,
-        'reject a short prefix even when the combined length is valid';
-    is $open->($params, 'x' x 15), undef, 'reject a short tag';
-    is $seal->($params, 'x' x 16386), undef, 'reject oversized plaintext';
-    is $open->($params, 'x' x 16402), undef, 'reject oversized ciphertext';
-}
-$class->instance->self_test;
-pass 'native operations still work after a rejected request';
-
+my $client = start();
+my $id = $client->{id};
+my $other = start();
+isnt $id, $other->{id}, 'distinct handles';
+ok length($client->drain), 'ClientHello queued';
+is $client->drain, '', 'output consumed';
+eval { $client->write('x') };
+like $@, qr/Invalid TLS operation/, 'no application write before authentication';
+undef $client;
+eval { $native->call("D$id") };
+like $@, qr/Invalid TLS handle/, 'destroy releases native state';
+ok length($other->drain), 'another connection remains live';
+eval { $native->call('D') };
+like $@, qr/Missing TLS handle/, 'reject short commands';
+eval { $native->call('F' . $other->{id} . pack('N', 3), 'x') };
+like $@, qr/Invalid TLS offset/, 'reject an out-of-range offset';
 done_testing;

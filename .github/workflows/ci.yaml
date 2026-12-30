@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       native_bundle:
-        description: Build a five-target script using the checked-in macOS images
+        description: Test and upload a script with all five checked-in images
         type: boolean
         default: false
 
@@ -59,10 +59,9 @@ jobs:
           prove -I../lib -lr t
       - name: Verify a standalone script with only Perl core at runtime
         run: |
-          perl develop/build-native.pl
-          perl develop/embed-native.pl linux_amd64
-          perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
-          prove -Inative-build/lib -Ilib -r t xt
+          mkdir -p native-build
+          perl develop/fatpack-native.pl --target linux_amd64 >native-build/native-get.pl
+          prove -Ilib -r t xt
 
   test-native:
     env:
@@ -79,10 +78,16 @@ jobs:
       - name: Test the checked-in images with system Perl
         run: |
           /usr/bin/perl -V:version -V:archname
+          /usr/bin/perl -Ilib develop/check-glibc.pl
           mkdir -p native-build
           go build -o native-build/fixture develop/server.go
           /usr/bin/perl develop/fatpack-native.pl >native-build/native-get.pl
           /usr/bin/prove -Ilib -r t xt
+      - name: Check the Rust adapter
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo fmt --manifest-path native/Cargo.toml -- --check
+          cargo clippy --locked --manifest-path native/Cargo.toml -- -D warnings
       - name: Rebuild and exercise the host image
         run: |
           /usr/bin/perl develop/build-native.pl
@@ -90,13 +95,6 @@ jobs:
           /usr/bin/perl develop/embed-native.pl "$target"
           /usr/bin/perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
           /usr/bin/prove -Inative-build/lib -Ilib -r t xt
-      - uses: actions/upload-artifact@v7
-        if: inputs.native_bundle
-        with:
-          name: images-${{ matrix.os }}
-          path: native-build/tls-*
-          if-no-files-found: error
-          retention-days: 1
 
   pack-native:
     if: inputs.native_bundle
@@ -109,20 +107,10 @@ jobs:
         with:
           persist-credentials: false
       - *install-native
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: images-*
-          merge-multiple: true
-          path: native-build
-      # macOS runners are temporarily disabled due to capacity constraints.
       - id: pack
         run: |
-          perl develop/embed-native.pl linux_arm64 linux_amd64 windows_amd64
-          images=Perl/Standalone/TLS/Native/Images
-          cp "lib/$images"/darwin_*.pm "native-build/lib/$images/"
-          perl develop/fatpack-native.pl --use-build \
-            --target darwin_arm64 --target darwin_amd64 --target linux_arm64 \
-            --target linux_amd64 --target windows_amd64 >native-build/native-get.pl
+          mkdir -p native-build
+          perl develop/fatpack-native.pl >native-build/native-get.pl
           digest=$(sha256sum native-build/native-get.pl | cut -d' ' -f1)
           echo "sha256=$digest" >>"$GITHUB_OUTPUT"
           echo "Experimental native-get.pl SHA-256 \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
@@ -206,7 +194,7 @@ jobs:
           New-Item -ItemType Directory -Path native-build
           go build -o native-build/fixture.exe develop/server.go
       - run: perl -V
-      - run: perl -MWin32::API -MMozilla::CA -e "print Mozilla::CA::SSL_ca_file()"
+      - run: perl -MWin32 -MMozilla::CA -e "print Mozilla::CA::SSL_ca_file()"
       - name: Test the checked-in DLL with Strawberry Perl
         run: |
           perl develop/fatpack-native.pl >native-build/native-get.pl
@@ -227,6 +215,15 @@ jobs:
       - name: Rebuild and exercise the Windows DLL
         if: matrix.perl == 'runner'
         run: |
+          rustup target add x86_64-pc-windows-gnu
+          if ($LASTEXITCODE) { exit 1 }
+          $env:PATH = "C:\Program Files\NASM;$env:PATH"
+          if (!(Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = 'gcc'
+          $env:CC_x86_64_pc_windows_gnu = 'gcc'
           gcc --version
           perl develop/build-native.pl
           if ($LASTEXITCODE) { exit 1 }
@@ -235,13 +232,6 @@ jobs:
           perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
           if ($LASTEXITCODE) { exit 1 }
           prove -Inative-build/lib -Ilib -r t xt
-      - uses: actions/upload-artifact@v7
-        if: inputs.native_bundle && matrix.perl == 'runner'
-        with:
-          name: images-windows-latest
-          path: native-build/tls-windows_amd64
-          if-no-files-found: error
-          retention-days: 1
 
   release:
     needs:

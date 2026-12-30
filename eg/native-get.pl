@@ -13,7 +13,7 @@ die "Usage: $0 [--peer IP] [--check | https://host/path]\n"
         && ($check ? !@ARGV : @ARGV == 1 && $ARGV[0] =~ m{\Ahttps://}i);
 die "Load the HTTP::Tiny fork first\n" unless HTTP::Tiny->can('SSL_backend');
 Perl::Standalone::TLS::Native->instance;
-say STDERR 'TLS records and X25519: native';
+say STDERR 'TLS: rustls with AWS-LC';
 exit if $check;
 
 my $http = HTTP::Tiny->new(

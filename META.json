@@ -15,13 +15,12 @@
    "name" : "Perl-Standalone-TLS",
    "optional_features" : {
       "windows" : {
-         "description" : "Native Windows entropy and default trust bundle from Strawberry Perl",
+         "description" : "Windows DLL loading and default trust bundle from Strawberry Perl",
          "prereqs" : {
             "runtime" : {
                "requires" : {
                   "Mozilla::CA" : "0",
-                  "Win32" : "0",
-                  "Win32::API" : "0.84"
+                  "Win32" : "0"
                }
             }
          }
@@ -35,16 +34,9 @@
       },
       "runtime" : {
          "requires" : {
-            "Digest::SHA" : "0",
             "Errno" : "0",
-            "Exporter" : "0",
-            "MIME::Base64" : "0",
-            "POSIX" : "0",
             "Perl::Standalone::Native" : "v0.2.0",
-            "Socket" : "0",
             "Time::HiRes" : "0",
-            "Time::Local" : "0",
-            "constant" : "0",
             "experimental" : "0",
             "perl" : "v5.24.0",
             "warnings" : "0"
@@ -58,7 +50,6 @@
             "IO::Socket::INET" : "0",
             "IPC::Open2" : "0",
             "JSON::PP" : "0",
-            "Math::BigInt" : "0",
             "Test::More" : "0",
             "lib" : "0"
          }
@@ -69,26 +60,8 @@
          "file" : "lib/Perl/Standalone/TLS.pm",
          "version" : "v0.0.1"
       },
-      "Perl::Standalone::TLS::CipherSuite" : {
-         "file" : "lib/Perl/Standalone/TLS/CipherSuite.pm"
-      },
       "Perl::Standalone::TLS::Client" : {
          "file" : "lib/Perl/Standalone/TLS/Client.pm"
-      },
-      "Perl::Standalone::TLS::DER" : {
-         "file" : "lib/Perl/Standalone/TLS/DER.pm"
-      },
-      "Perl::Standalone::TLS::Distrust" : {
-         "file" : "lib/Perl/Standalone/TLS/Distrust.pm"
-      },
-      "Perl::Standalone::TLS::EC" : {
-         "file" : "lib/Perl/Standalone/TLS/EC.pm"
-      },
-      "Perl::Standalone::TLS::HKDF" : {
-         "file" : "lib/Perl/Standalone/TLS/HKDF.pm"
-      },
-      "Perl::Standalone::TLS::KeySchedule" : {
-         "file" : "lib/Perl/Standalone/TLS/KeySchedule.pm"
       },
       "Perl::Standalone::TLS::Native" : {
          "file" : "lib/Perl/Standalone/TLS/Native.pm"
@@ -107,24 +80,6 @@
       },
       "Perl::Standalone::TLS::Native::Images::windows_amd64" : {
          "file" : "lib/Perl/Standalone/TLS/Native/Images/windows_amd64.pm"
-      },
-      "Perl::Standalone::TLS::PKIX" : {
-         "file" : "lib/Perl/Standalone/TLS/PKIX.pm"
-      },
-      "Perl::Standalone::TLS::RSA" : {
-         "file" : "lib/Perl/Standalone/TLS/RSA.pm"
-      },
-      "Perl::Standalone::TLS::Random" : {
-         "file" : "lib/Perl/Standalone/TLS/Random.pm"
-      },
-      "Perl::Standalone::TLS::Record" : {
-         "file" : "lib/Perl/Standalone/TLS/Record.pm"
-      },
-      "Perl::Standalone::TLS::Wire" : {
-         "file" : "lib/Perl/Standalone/TLS/Wire.pm"
-      },
-      "Perl::Standalone::TLS::X509" : {
-         "file" : "lib/Perl/Standalone/TLS/X509.pm"
       }
    },
    "release_status" : "testing",

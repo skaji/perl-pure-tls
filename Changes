@@ -1,27 +1,13 @@
 Revision history for Perl-Standalone-TLS
 
 NEXT
-  - Load only the host TLS image and bridge. Use repeated --target options
-    in develop/fatpack-native.pl to bundle selected platforms.
-  - Require Perl::Standalone::Native for the bundled AES-GCM,
-    ChaCha20-Poly1305 and X25519 implementations. Remove the Perl
-    fallback and backend switches. Abort connection setup if loading
-    or the startup self-test fails.
-  - Bind native operations by name and pass record payloads and peer keys
-    separately with function2 to avoid concatenating them in Perl.
-  - Support 64-bit Perl on Linux and macOS (amd64 and arm64) and
-    64-bit Strawberry Perl on Windows (amd64).
-  - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.
-  - Use bundled BearSSL for ECDSA verification and RSA public-key
-    operations. Remove the runtime dependency on Math::BigInt.
-  - Verify ECDSA P-256 and P-384 signatures and RSA-PSS certificate
-    signatures, including mixed RSA and EC certificate paths.
-  - Use native P-256 key exchange for retries. Support HelloRetryRequest and cookies.
-  - Add ChaCha20-Poly1305 and AES-256-GCM with SHA-384. Expose the
-    negotiated cipher_suite and rotate outgoing traffic keys.
-  - Reject eight compromised eMudhra intermediate public keys.
-  - Send an empty Certificate when a server requests client credentials.
-  - Support Strawberry Perl on Windows with BCryptGenRandom via Win32::API
-    and a default PEM bundle from Mozilla::CA.
-  - Add an experimental TLS 1.3 client for HTTP/1.1 with mandatory server
-    authentication.
+  - Delegate the TLS 1.3 protocol, certificate validation and cryptography
+    to rustls, rustls-webpki and AWS-LC. Replace the Perl TLS engine and
+    bundled BearSSL code. Keep the socket API and HTTP::Tiny integration.
+  - Use the verifier's certificate policy and signature algorithms. Keep
+    mandatory authentication, explicit PEM roots and HTTP/1.1 ALPN.
+  - Ship five prebuilt images for 64-bit Perl on Linux with glibc and macOS
+    (amd64 and arm64) and Strawberry Perl on Windows (amd64). No separate
+    OpenSSL installation or Rust toolchain is required at runtime.
+  - Select platforms with repeatable --target options when building a
+    standalone script. Only the current target's library is loaded.

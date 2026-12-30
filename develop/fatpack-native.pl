@@ -64,7 +64,10 @@ say '# Perl::Standalone::TLS, copyright 2026 Shoichi Kaji (github.com/skaji/perl
 say '# Perl::Standalone::Native, copyright 2026 Shoichi Kaji (github.com/skaji/perl-standalone-native).';
 say '# HTTP::Tiny, copyright Christian Hansen (github.com/skaji/HTTP-Tiny fork).';
 say '# These modules are distributed under the same terms as Perl 5.';
-say '# See the embedded image modules for BearSSL and sse2neon notices.';
+my $notices = read_file('THIRD_PARTY_NOTICES');
+$notices =~ s/^(?=.)/# /mg;
+print $notices;
+say '';
 say 'BEGIN {';
 say '    my %packed;';
 for my $name (sort keys %files) {
