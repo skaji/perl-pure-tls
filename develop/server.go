@@ -98,6 +98,14 @@ func certificates(caFile string) map[string]tls.Certificate {
 	valid := leaf(3, "localhost", root.NotAfter)
 	wrong := leaf(4, "other.invalid", root.NotAfter)
 	expired := leaf(5, "localhost", now.Add(-time.Hour))
+	ip := issue(&x509.Certificate{
+		SerialNumber: big.NewInt(10),
+		NotBefore:    root.NotBefore,
+		NotAfter:     root.NotAfter,
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, issuer, leafKey, issuerKey)
 	bad := append([]byte(nil), valid...)
 	bad[len(bad)-1] ^= 1
 
@@ -157,10 +165,14 @@ func certificates(caFile string) map[string]tls.Certificate {
 	pss.SupportedSignatureAlgorithms = []tls.SignatureScheme{tls.PSSWithSHA512}
 	return map[string]tls.Certificate{
 		"valid":                chain(valid, issuer.Raw),
+		"ip":                   chain(ip.Raw, issuer.Raw),
+		"tls12":                chain(valid, issuer.Raw),
+		"other-alpn":           chain(valid, issuer.Raw),
 		"optional-cert":        chain(valid, issuer.Raw),
 		"ecdsa-p256":           p256,
 		"ecdsa-p384":           p384,
 		"retry-p256":           p256,
+		"retry-p384":           p384,
 		"pss-sha512":           pss,
 		"wrong-ec-key":         wrongEC,
 		"expired":              chain(expired, issuer.Raw),
@@ -182,8 +194,12 @@ type fixture struct {
 
 func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	atomic.AddUint64(&f.requests, 1)
-	if r.TLS == nil || r.TLS.Version != tls.VersionTLS13 || r.TLS.ServerName != "localhost" || r.Proto != "HTTP/1.1" {
-		http.Error(w, "expected TLS 1.3, localhost SNI and HTTP/1.1", http.StatusBadRequest)
+	wantSNI := "localhost"
+	if r.URL.Path == "/ip" {
+		wantSNI = ""
+	}
+	if r.TLS == nil || r.TLS.Version != tls.VersionTLS13 || r.TLS.ServerName != wantSNI || r.Proto != "HTTP/1.1" {
+		http.Error(w, "unexpected TLS version, SNI or HTTP protocol", http.StatusBadRequest)
 		return
 	}
 	w.Header().Set("X-ALPN", r.TLS.NegotiatedProtocol)
@@ -246,7 +262,7 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-time.After(3 * time.Second):
 		}
-	case "/":
+	case "/", "/ip":
 	default:
 		http.NotFound(w, r)
 		return
@@ -263,8 +279,15 @@ func (f *fixture) serve(name string, listener net.Listener, cert tls.Certificate
 		NextProtos:       []string{"http/1.1"},
 	}
 	switch name {
+	case "tls12":
+		config.MinVersion = tls.VersionTLS12
+		config.MaxVersion = tls.VersionTLS12
+	case "other-alpn":
+		config.NextProtos = []string{"other"}
 	case "retry-p256":
 		config.CurvePreferences = []tls.CurveID{tls.CurveP256}
+	case "retry-p384":
+		config.CurvePreferences = []tls.CurveID{tls.CurveP384}
 	case "optional-cert":
 		config.ClientAuth = tls.RequestClientCert
 	}

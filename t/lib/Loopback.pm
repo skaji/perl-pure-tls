@@ -36,8 +36,6 @@ my sub build_server ($dir) {
 }
 
 sub start ($class, $server = $ENV{STANDALONE_TLS_FIXTURE}) {
-    Test::More::plan(skip_all => 'the TLS client requires /dev/urandom on Unix')
-        unless $^O eq 'MSWin32' || -r '/dev/urandom';
     my $dir = File::Temp->newdir;
     if (defined $server) {
         # Benchmarks may be run on a guest without the Go toolchain.

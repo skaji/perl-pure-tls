@@ -19,10 +19,10 @@ my sub socket_for ($case) {
     ) // die "Cannot connect to fixture: $!";
 }
 
-my sub handshake ($socket) {
+my sub handshake ($socket, $hostname = 'localhost') {
     return Perl::Standalone::TLS->connect(
         fh => $socket,
-        hostname => 'localhost',
+        hostname => $hostname,
         ca_file => $server->ca_file,
         timeout => 15,
     );
@@ -89,34 +89,56 @@ my %failure = (
     'bad-signature' => qr/signature/i,
     'wrong-key' => qr/BadSignature/i,
     'wrong-ec-key' => qr/BadSignature/i,
+    'tls12' => qr/ProtocolVersion/i,
+    'other-alpn' => qr/NoApplicationProtocol/i,
+    'ip' => qr/hostname/i,
 );
 for my $case (sort keys %failure) {
     my $socket = socket_for($case);
     my $client = eval { handshake($socket) };
     my $error = $@;
     ok !$client, "reject $case during handshake";
-    like $error, $failure{$case}, "verification error for $case";
+    like $error, $failure{$case}, "handshake error for $case";
     ok $socket->blocking, "restore blocking mode after $case failure";
     close $socket;
 }
+{
+    my $socket = socket_for('ip');
+    eval { handshake($socket, '127.0.0.2') };
+    like $@, qr/hostname/i, 'reject an unlisted IP address';
+    close $socket;
+}
 is $server->requests, 2, 'no HTTP requests reached an unauthenticated server';
+
+for my $host ('127.0.0.1', '[::1]') {
+    my $socket = socket_for('ip');
+    my $client = handshake($socket, $host);
+    $client->write("GET /ip HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n");
+    my $response = '';
+    while (length(my $chunk = $client->read(4096))) {
+        $response .= $chunk;
+    }
+    like $response, qr{\AHTTP/1\.1 200 OK\r\n}, "verified $host without sending SNI";
+    close $socket;
+}
 
 # Go does not expose a TLS 1.3 server cipher list. Restrict the offer in
 # this test only, then check the negotiated suite at both endpoints.
 for my $case (
     ['ecdsa-p256', 0x1301, 'TLS_AES_128_GCM_SHA256'],
     ['ecdsa-p384', 0x1303, 'TLS_CHACHA20_POLY1305_SHA256'],
-    ['retry-p256', 0x1302, 'TLS_AES_256_GCM_SHA384'],
+    ['retry-p256', 0x1302, 'TLS_AES_256_GCM_SHA384', 23],
+    ['retry-p384', 0x1301, 'TLS_AES_128_GCM_SHA256', 24],
     ['pss-sha512', 0x1303, 'TLS_CHACHA20_POLY1305_SHA256'],
     ['optional-cert', 0x1302, 'TLS_AES_256_GCM_SHA384'],
 ) {
-    my ($name, $id, $expected) = $case->@*;
+    my ($name, $id, $expected, $group) = $case->@*;
     no warnings 'redefine';
     local *Perl::Standalone::TLS::Client::_only_suite = sub () { return $id };
     my $socket = socket_for($name);
     my $client = handshake($socket);
     is $client->cipher_suite, $expected, "$name negotiated $expected";
-    is $client->{client}{group}, $name eq 'retry-p256' ? 23 : 29, "$name selected the expected group";
+    is $client->{client}{group}, $group // 29, "$name selected the expected group";
     $client->write("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     my $response = '';
     while (length(my $chunk = $client->read(4096))) {
