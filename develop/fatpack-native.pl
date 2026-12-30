@@ -30,7 +30,7 @@ File::Find::find({
 die "Run from the TLS checkout root\n" unless $files{'Perl/Standalone/TLS.pm'};
 
 require Perl::Standalone::Native;
-Perl::Standalone::Native->VERSION(v0.1.0);
+Perl::Standalone::Native->VERSION(v0.1.1);
 for my $name (qw(Perl/Standalone/Native.pm Perl/Standalone/Native/Bridge.pm
                  Perl/Standalone/Native/Memfd.pm Perl/Standalone/Native/Windows.pm)) {
     require $name;

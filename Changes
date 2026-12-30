@@ -1,10 +1,12 @@
 Revision history for Perl-Standalone-TLS
 
 NEXT
-  - Require Perl::Standalone::Native v0.1.0 or later for the bundled AES-GCM,
+  - Require Perl::Standalone::Native v0.1.1 or later for the bundled AES-GCM,
     ChaCha20-Poly1305 and X25519 implementations. Remove the Perl
     fallback and backend switches. Abort connection setup if loading
     or the startup self-test fails.
+  - Pass record payloads separately with function2 to avoid copying them
+    into the key, nonce and header buffer.
   - Support 64-bit Perl on Linux and macOS (amd64 and arm64) and
     64-bit Strawberry Perl on Windows (amd64).
   - Offer AES-128-GCM first, followed by ChaCha20-Poly1305 and AES-256-GCM.

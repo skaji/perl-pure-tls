@@ -57,6 +57,24 @@ my $invoke = $lib->function('pptls_transform');
 is $class->instance->{invoke}, $invoke, 'TLS uses the shared native binding';
 is $invoke->(''), undef, 'reject a missing operation';
 is $invoke->("\xff"), undef, 'reject an unknown operation';
+
+my $record = $lib->function2('pptls_record');
+is $class->instance->{record}, $record, 'records use the two-input binding';
+is $record->('', ''), undef, 'reject a missing record operation';
+is $record->("\x08" . ("\0" x 64), ''), undef, 'reject a key operation on the record binding';
+for my $case ([4, 0, 16], [6, 2, 32], [10, 9, 32]) {
+    my ($seal, $open, $key_len) = @$case;
+    my $params = ("\0" x ($key_len + 12)) . pack('Cnn', 23, 0x0303, 17);
+    my $sealed = $record->(chr($seal) . $params, 'x');
+    is $record->(chr($open) . $params, $sealed), 'x', "record operation $open";
+    is $record->(chr($seal) . $params . 'x', ''), undef, 'reject payload bytes in the prefix';
+    is $record->(chr($seal) . substr($params, 0, -1), substr($params, -1) . 'x'), undef,
+        'reject a short prefix even when the combined length is valid';
+    is $record->(chr($open) . $params, 'x' x 15), undef, 'reject a short tag';
+    is $record->(chr($seal) . $params, 'x' x 16386), undef, 'reject oversized plaintext';
+    is $record->(chr($open) . $params, 'x' x 16402), undef, 'reject oversized ciphertext';
+    is $invoke->(chr($seal) . $params . 'x'), undef, 'reject records on the one-input binding';
+}
 $class->instance->self_test;
 pass 'native operations still work after a rejected request';
 

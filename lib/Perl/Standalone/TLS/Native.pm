@@ -4,7 +4,7 @@ use experimental qw(lexical_subs signatures);
 
 package Perl::Standalone::TLS::Native;
 
-use Perl::Standalone::Native v0.1.0 ();
+use Perl::Standalone::Native v0.1.1 ();
 
 # x86 checks CPUID in the image. Apple silicon has AES and PMULL.
 # On Linux arm64 use the portable implementation unless the kernel
@@ -36,8 +36,11 @@ sub instance ($class, $mode = 'auto') {
     my $dispatch = chr(hardware());
     require Perl::Standalone::TLS::Native::Images;
     my $lib = Perl::Standalone::Native->load(Perl::Standalone::TLS::Native::Images::images(), $mode);
-    my $invoke = $lib->function('pptls_transform');
-    my $self = bless { invoke => $invoke, dispatch => $dispatch }, $class;
+    my $self = bless {
+        invoke => $lib->function('pptls_transform'),
+        record => $lib->function2('pptls_record'),
+        dispatch => $dispatch,
+    }, $class;
     $self->self_test;
     return $instance = $self;
 }
@@ -58,7 +61,7 @@ my sub record ($self, $algorithm, $seal, $key, $nonce, $header, $data) {
         die "Invalid ChaCha20-Poly1305 key" unless length($key) == 32;
         $op = $seal ? 10 : 9;
     }
-    my $result = $self->{invoke}->(chr($op) . $key . $nonce . $header . $data);
+    my $result = $self->{record}->(chr($op) . $key . $nonce . $header, $data);
     die($seal ? "$algorithm encryption failed" : "$algorithm authentication failed") unless defined $result;
     die "Invalid $algorithm result length" unless length($result) == $size + ($seal ? 16 : 0);
     return $result;

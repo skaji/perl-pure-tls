@@ -11,7 +11,7 @@ The client needs neither a system copy of BearSSL nor OpenSSL. See the
 ## AES-128-GCM and AES-256-GCM
 
 The [adapter](aead.h) accepts a 16- or 32-byte key, a 12-byte nonce,
-a 5-byte record header and the data, concatenated in that order.
+and a 5-byte record header in one buffer. A second buffer holds the data.
 The caller checks the individual field lengths. Sealing appends a
 16-byte tag to the ciphertext. Opening requires the same format.
 Plaintext can contain up to 16,385 bytes including the inner type.

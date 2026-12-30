@@ -40,7 +40,7 @@
             "Exporter" : "0",
             "MIME::Base64" : "0",
             "POSIX" : "0",
-            "Perl::Standalone::Native" : "v0.1.0",
+            "Perl::Standalone::Native" : "v0.1.1",
             "Socket" : "0",
             "Time::HiRes" : "0",
             "Time::Local" : "0",

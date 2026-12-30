@@ -208,7 +208,7 @@ Perl::Standalone::TLS - Experimental TLS 1.3 client for Linux, macOS and Windows
 =head1 DESCRIPTION
 
 This experimental client requires Perl 5.24 or later, L<Perl::Standalone::Native>
-v0.1.0 or later and a trusted PEM root bundle. Linux and macOS use
+v0.1.1 or later and a trusted PEM root bundle. Linux and macOS use
 F</dev/urandom> for entropy. On Windows, use Strawberry Perl with
 L<Win32::API> for C<BCryptGenRandom> and L<Mozilla::CA> for the default
 bundle.

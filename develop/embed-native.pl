@@ -15,7 +15,9 @@ for my $target (@ARGV) {
     open my $fh, '<:raw', $file or die "Read $file: $!";
     local $/;
     my $bytes = <$fh> // '';
-    die "Missing pptls_transform in $file\n" if index($bytes, "pptls_transform\0") < 0;
+    for my $symbol (qw(pptls_record pptls_transform)) {
+        die "Missing $symbol in $file\n" if index($bytes, "$symbol\0") < 0;
+    }
     push @images, '--image', "$target=$file";
 }
 

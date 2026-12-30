@@ -21,7 +21,8 @@ for my $target (sort keys $images->%*) {
     ok length($bytes), "decompress $target";
     is sha256_hex($bytes // ''), $digest, "verify $target";
     ok index($bytes, "pptls_transform\0") >= 0, "$target has the TLS entry point";
-    ok index($bytes, 'bridge_v1_') < 0, "$target leaves the Perl bridge to Perl::Standalone::Native";
+    ok index($bytes, "pptls_record\0") >= 0, "$target has the record entry point";
+    ok $bytes !~ /bridge_v\d+_/, "$target leaves the Perl bridge to Perl::Standalone::Native";
 }
 
 open my $fh, '<', $INC{'Perl/Standalone/TLS/Native/Images.pm'} or die "Read image module: $!";
