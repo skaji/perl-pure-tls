@@ -1,8 +1,8 @@
 # Linux release images
 
-The two Linux libraries are Rust `cdylib` files for glibc. The release build
-targets glibc 2.17 so it can run on glibc 2.26 without picking up symbols
-from the build machine's newer libc. Both rustls and AWS-LC are included.
+The two Linux libraries are Rust `cdylib` files for glibc 2.17 or later.
+The release build targets glibc 2.17 to avoid picking up newer symbols
+from the build machine's libc. Both rustls and AWS-LC are included.
 Perl loads the result in its own process, so the library uses the system C
 runtime for allocation, threads and other OS services. No separate Rust
 runtime, libgcc_s, libssl or libcrypto is required by these images. There is
@@ -90,6 +90,14 @@ precedence over the checked-in images.
 perl develop/embed-native.pl linux_arm64 linux_amd64
 prove -Inative-build/lib -Ilib -r t xt/http-tiny.t
 ```
+
+We verified the glibc 2.17 baseline on native amd64 and arm64 hosts
+with recent kernels. We ran conda-forge Perl 5.32.1 under the loader
+and libraries from CentOS 7.9's `glibc-2.17-317.el7` with `LD_BIND_NOW=1`.
+All 221 tests in `t/` passed on each host. The five-target script also
+passed its startup check, fetched a verified HTTPS response and rejected
+an untrusted chain and a hostname mismatch before sending HTTP data.
+The Perl interpreter and its extensions must also support the host libc.
 
 For the migration, these tests also ran against Debian 9.13's Perl
 5.24.1 and glibc 2.24. The arm64 interpreter ran directly on the

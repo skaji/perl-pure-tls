@@ -217,7 +217,7 @@ C<TLS_CHACHA20_POLY1305_SHA256> and C<TLS_AES_256_GCM_SHA384>.
 The bundled rustls client handles the TLS protocol, server authentication
 and traffic keys. It uses rustls-webpki for certificate validation and
 AWS-LC for cryptography. Supported targets are compatible 64-bit Perls
-on Linux with glibc 2.26 or later and macOS (amd64 or arm64), and
+on Linux with glibc 2.17 or later and macOS (amd64 or arm64), and
 64-bit Strawberry Perl on Windows (amd64). No separate OpenSSL or Rust
 installation is required. See L<Perl::Standalone::Native/PLATFORMS>
 for Perl ABI requirements.

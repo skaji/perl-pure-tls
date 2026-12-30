@@ -23,7 +23,7 @@ Use a compatible 64-bit Perl 5.24 or later on a supported platform.
 
 | Platform | CPU | Runtime requirements |
 | --- | --- | --- |
-| Linux | amd64, arm64 | glibc 2.26 or later and a PEM bundle. No musl build. |
+| Linux | amd64, arm64 | glibc 2.17 or later and a PEM bundle. No musl build. |
 | macOS | amd64, arm64 | macOS 11 or later and a PEM bundle. |
 | Windows | amd64 | Strawberry Perl with Win32 and Mozilla::CA or an explicit PEM bundle. |
 

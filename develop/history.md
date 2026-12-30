@@ -1368,9 +1368,9 @@ macOS arm64 reduces it to 1,156,465 bytes. Only the host libraries are
 decompressed. See [benchmarks](benchmarks.md) for the startup, memory
 and transfer costs.
 
-The [Linux builds](linux.md) use glibc with a maximum required symbol
-version of GLIBC_2.17. The supported baseline is glibc 2.26. We tested
-both on glibc 2.24 with Debian 9.13 Perl 5.24.1, using QEMU for amd64.
+The [Linux builds](linux.md) require glibc 2.17 or later. Both passed
+on glibc 2.17 with Perl 5.32.1 and on glibc 2.24 with Debian 9.13 Perl
+5.24.1. Only the glibc 2.24 test on amd64 used QEMU.
 There is no musl image. The [Windows build](windows.md) uses MinGW-w64.
 The macOS builds use deployment target 11.0. With the same reference
 toolchains, independent build directories yielded identical library bytes

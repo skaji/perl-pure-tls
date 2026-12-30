@@ -21,7 +21,7 @@ for my $target (qw(linux_arm64 linux_amd64)) {
     while (<$fh>) {
         next unless /Name: GLIBC_(\S+)/;
         my $v = $1;
-        die "$target requires GLIBC_$v\n" unless $v =~ /\A2\.(\d+)(?:\.\d+)?\z/ && $1 <= 26;
+        die "$target requires GLIBC_$v\n" unless $v =~ /\A2\.(\d+)(?:\.\d+)?\z/ && $1 <= 17;
         $versions{$v} = 1;
     }
     close $fh or die "readelf failed for $target";
