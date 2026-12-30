@@ -31,18 +31,18 @@ reuse the tested code. Perl handles the handshake and certificate path validatio
 
 ## Try it with HTTP::Tiny
 
-The [HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) adds the
-`SSL_backend` option. Start in an empty directory with Git and
+This checkout includes a [copy](lib/HTTP/Tiny.pm) of the
+[HTTP::Tiny fork](https://github.com/skaji/HTTP-Tiny) with the `SSL_backend`
+option. Start in an empty directory with Git and
 [cpm](https://metacpan.org/pod/cpm) on your PATH. These commands work
 in a Unix shell or PowerShell. cpm reads `META.json` and installs
 Perl::Standalone::Native from CPAN into `native-build/deps`.
 
 ```sh
 git clone https://github.com/skaji/perl-standalone-tls.git
-git clone https://github.com/skaji/HTTP-Tiny.git
 cd perl-standalone-tls
 cpm install -L native-build/deps --top-level-phase runtime
-perl -Ilib -I../HTTP-Tiny/lib -Inative-build/deps/lib/perl5 eg/get.pl
+perl -Ilib -Inative-build/deps/lib/perl5 eg/get.pl
 ```
 
 The [example](eg/get.pl) sends an HTTPS GET request to each host and

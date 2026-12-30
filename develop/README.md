@@ -65,9 +65,9 @@ omit this comparison.
 ```sh
 perl -Ilib develop/bench-aesgcm.pl records 7
 perl -Ilib develop/bench-aesgcm.pl records 7 4097
-perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5
-perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl https 5 sizes
-perl -Ilib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl download 9 --file
+perl -Ilib develop/bench-aesgcm.pl https 5
+perl -Ilib develop/bench-aesgcm.pl https 5 sizes
+perl -Ilib develop/bench-aesgcm.pl download 9 --file
 ```
 
 * `records` times seal and open for all three suites, including copies
@@ -120,7 +120,7 @@ does not load kernel modules explicitly. No external FFI module is used.
 
 ```sh
 perl -Ilib -Idevelop/lib develop/check-ktls.pl
-perl -Ilib -Idevelop/lib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl ktls 9 --file
+perl -Ilib -Idevelop/lib develop/bench-aesgcm.pl ktls 9 --file
 ```
 
 Use `check-ktls.pl require` to require successful rekeying or `reject`
@@ -157,7 +157,7 @@ that already owns keys, sockets, threads or a child-process manager.
 ```sh
 perl -Ilib -Idevelop/lib develop/check-workers.pl
 perl -Ilib -Idevelop/lib develop/check-worker-stall.pl
-perl -Ilib -Idevelop/lib -I../HTTP-Tiny/lib develop/bench-aesgcm.pl workers 9 both 8 --file
+perl -Ilib -Idevelop/lib develop/bench-aesgcm.pl workers 9 both 8 --file
 ```
 
 Use `4` or `16` instead of `both` to select one server write size. The
@@ -183,17 +183,12 @@ ordinary client never loads this module or forks.
 ## Reproduce the integration tests
 
 Run from the perl-standalone-tls checkout after installing the
-[runtime dependencies](#runtime-dependencies). Set
-`http` to the fork's actual location if it differs. On the development Mac
-it is `../../Perl-Toolchain-Gang/HTTP-Tiny`.
+[runtime dependencies](#runtime-dependencies).
 
 ```sh
-http=../HTTP-Tiny
 mkdir -p native-build
-perl develop/fatpack-native.pl "$http/lib" >native-build/native-get.pl
-prove -I"$http/lib" -lr t xt
-tls=$PWD
-(cd "$http" && prove -I"$tls/lib" -lr t)
+perl develop/fatpack-native.pl >native-build/native-get.pl
+prove -lr t xt
 ```
 
 The normal suite stays offline. Go 1.18 or later enables the ephemeral
@@ -205,13 +200,14 @@ and the signed X.509 fixtures run without Go. Regenerate the latter
 with `go run t/x509/generate.go` only when
 changing the fixtures. The keys are freshly generated each time.
 
-Check the TAP output for skips. A stock HTTP::Tiny skips the adapter tests.
+Check the TAP output for skips. The adapter tests load `lib/HTTP/Tiny.pm`.
 The fork's [package metadata](https://github.com/skaji/HTTP-Tiny/commit/47e738623405bdddb138c99bb0db8455d317bd23)
 declares Perl::Standalone::TLS as a prerequisite. The backend still needs to be
 selected explicitly at runtime. CI installs the runtime dependencies from
-CPAN using `META.json` and tests both checkouts together. When updating the
-fork revision, change `HTTP_TINY_REF` in
-`.github/workflows/ci.yaml` for all jobs.
+CPAN using `META.json` and tests both checkouts together.
+Only the fork's own test suite needs a separate checkout.
+When updating the bundled copy, change `HTTP_TINY_REF` in
+`.github/workflows/ci.yaml` to match.
 
 ### Opt-in public HTTPS checks
 
@@ -222,7 +218,7 @@ A separate request follows Google's redirect and checks that the client
 authenticated the hostname of every hop.
 
 ```sh
-STANDALONE_TLS_LIVE=1 prove -I"$http/lib" -lv xt/live.t
+STANDALONE_TLS_LIVE=1 prove -lv xt/live.t
 ```
 
 The PowerShell equivalent restores the previous environment setting.
@@ -231,7 +227,7 @@ The PowerShell equivalent restores the previous environment setting.
 $previous = $env:STANDALONE_TLS_LIVE
 try {
     $env:STANDALONE_TLS_LIVE = '1'
-    prove -Inative-build/deps/lib/perl5 -I../HTTP-Tiny/lib -lv xt/live.t
+    prove -Inative-build/deps/lib/perl5 -lv xt/live.t
 } finally {
     $env:STANDALONE_TLS_LIVE = $previous
 }
@@ -342,4 +338,4 @@ Paths are relative to `~/src/github.com/`.
 | `golang/go/src/crypto/x509/verify.go` | Chain building and hostname checks |
 | `ziglang/zig/lib/std/crypto/tls/Client.zig` | Client record processing and buffering |
 | `openssl/openssl/ssl/statem/statem_clnt.c` | Message ordering and error paths |
-| `Perl-Toolchain-Gang/HTTP-Tiny/lib/HTTP/Tiny.pm` | Socket ownership, verification options and connection reuse |
+| `lib/HTTP/Tiny.pm` | Socket ownership, verification options and connection reuse |

@@ -49,18 +49,17 @@ Failure exits with a nonzero status.
 The [image module](../lib/Perl/Standalone/TLS/Native/Images.pm) contains all five
 targets. The default packer uses this module even when a previous build
 is present. The packer reads Perl::Standalone::Native from the CPAN installation.
-Set `http` to the HTTP::Tiny fork's `lib` directory.
+The packer uses the bundled HTTP::Tiny fork by default.
 
 ```sh
-http=../HTTP-Tiny/lib
 cpm install -L native-build/deps --top-level-phase runtime
 export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
-perl develop/fatpack-native.pl "$http" >native-build/native-get.pl
+perl develop/fatpack-native.pl >native-build/native-get.pl
 perl native-build/native-get.pl --check
 ```
 
 To test the checked-in images without packing a script, run
-`perl -Ilib -I"$http" eg/native-get.pl --check`.
+`perl -Ilib eg/native-get.pl --check`.
 
 ## Rebuild all five targets with GitHub Actions
 
@@ -92,16 +91,15 @@ first on the module path to test a new image without overwriting the
 checked-in set.
 
 ```sh
-http=../HTTP-Tiny/lib
 cpm install -L native-build/deps --top-level-phase runtime
 export PATH="$PWD/native-build/deps/bin:$PATH"
 export PERL5LIB="$PWD/native-build/deps/lib/perl5${PERL5LIB:+:$PERL5LIB}"
 perl develop/build-native.pl
 target=$(perl -MPerl::Standalone::Native -e 'print Perl::Standalone::Native::target()')
 perl develop/embed-native.pl "$target"
-perl develop/fatpack-native.pl --use-build "$http" >native-build/native-get.pl
+perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
 perl native-build/native-get.pl --check
-prove -Inative-build/lib -Ilib -I"$http" -r t xt
+prove -Inative-build/lib -Ilib -r t xt
 ```
 
 To rebuild the full set, run `perl develop/build-native.pl arm64` and
@@ -122,7 +120,7 @@ directory and package them together.
 
 ```sh
 perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64
-perl develop/fatpack-native.pl --use-build "$http" >native-build/native-get.pl
+perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
 ```
 
 The [build script](build-native.pl) compiles multiple source files with
@@ -274,7 +272,7 @@ The transfer benchmark uses the checkout's `t/lib/Loopback.pm`. Add
 
 ```sh
 go build -o native-build/fixture develop/server.go
-perl develop/fatpack-native.pl "$http" develop/bench-aesgcm.pl >native-build/bench.pl
+perl develop/fatpack-native.pl lib develop/bench-aesgcm.pl >native-build/bench.pl
 perl native-build/bench.pl records 9
 perl native-build/bench.pl download 9 --file --fixture native-build/fixture
 STANDALONE_TLS_FIXTURE=native-build/fixture perl develop/bench-native-startup.pl 9

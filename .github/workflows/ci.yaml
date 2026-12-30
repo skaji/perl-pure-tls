@@ -54,15 +54,15 @@ jobs:
       - name: Test the bundled TLS images and HTTP adapter
         run: |
           go version
-          prove -Ihttp-tiny/lib -lr t xt
+          prove -lr t xt
           cd http-tiny
           prove -I../lib -lr t
       - name: Verify a standalone script with only Perl core at runtime
         run: |
           perl develop/build-native.pl
           perl develop/embed-native.pl linux-amd64
-          perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
-          prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r t xt
+          perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
+          prove -Inative-build/lib -Ilib -r t xt
 
   test-native:
     env:
@@ -75,12 +75,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: skaji/HTTP-Tiny
-          ref: ${{ env.HTTP_TINY_REF }}
-          path: http-tiny
-          persist-credentials: false
       - uses: actions/setup-go@v7
         if: runner.os == 'macOS'
         with:
@@ -92,15 +86,15 @@ jobs:
           /usr/bin/perl -V:version -V:archname
           mkdir -p native-build
           go build -o native-build/fixture develop/server.go
-          /usr/bin/perl develop/fatpack-native.pl http-tiny/lib >native-build/native-get.pl
-          /usr/bin/prove -Ilib -Ihttp-tiny/lib -r t xt
+          /usr/bin/perl develop/fatpack-native.pl >native-build/native-get.pl
+          /usr/bin/prove -Ilib -r t xt
       - name: Rebuild and exercise the host image
         run: |
           /usr/bin/perl develop/build-native.pl
           target=$(/usr/bin/perl -MPerl::Standalone::Native -e 'print Perl::Standalone::Native::target()')
           /usr/bin/perl develop/embed-native.pl "$target"
-          /usr/bin/perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
-          /usr/bin/prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r t xt
+          /usr/bin/perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
+          /usr/bin/prove -Inative-build/lib -Ilib -r t xt
       - uses: actions/upload-artifact@v7
         if: inputs.native_bundle
         with:
@@ -119,12 +113,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: skaji/HTTP-Tiny
-          ref: ${{ env.HTTP_TINY_REF }}
-          path: http-tiny
-          persist-credentials: false
       - *install-native
       - uses: actions/download-artifact@v8
         with:
@@ -134,7 +122,7 @@ jobs:
       - id: pack
         run: |
           perl develop/embed-native.pl darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64
-          perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
+          perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
           digest=$(sha256sum native-build/native-get.pl | cut -d' ' -f1)
           echo "sha256=$digest" >>"$GITHUB_OUTPUT"
           echo "Experimental native-get.pl SHA-256 \`$digest\`" >>"$GITHUB_STEP_SUMMARY"
@@ -226,9 +214,9 @@ jobs:
       - run: perl -MWin32::API -MMozilla::CA -e "print Mozilla::CA::SSL_ca_file()"
       - name: Test the checked-in DLL with Strawberry Perl
         run: |
-          perl develop/fatpack-native.pl http-tiny/lib >native-build/native-get.pl
+          perl develop/fatpack-native.pl >native-build/native-get.pl
           if ($LASTEXITCODE) { exit 1 }
-          prove -Ilib -Ihttp-tiny/lib -r t xt
+          prove -Ilib -r t xt
       - name: Test HTTP::Tiny with Strawberry Perl
         working-directory: http-tiny
         run: prove -I../lib -lr t
@@ -238,9 +226,9 @@ jobs:
           STANDALONE_TLS_LIVE: 1
         run: |
           Remove-Item Env:SSL_CERT_FILE -ErrorAction SilentlyContinue
-          perl -Ilib -Ihttp-tiny/lib eg/get.pl
+          perl -Ilib eg/get.pl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          prove -Ihttp-tiny/lib -lv xt/live.t
+          prove -lv xt/live.t
       - name: Rebuild and exercise the Windows DLL
         if: matrix.perl == 'runner'
         run: |
@@ -249,9 +237,9 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           perl develop/embed-native.pl windows-amd64
           if ($LASTEXITCODE) { exit 1 }
-          perl develop/fatpack-native.pl --use-build http-tiny/lib >native-build/native-get.pl
+          perl develop/fatpack-native.pl --use-build >native-build/native-get.pl
           if ($LASTEXITCODE) { exit 1 }
-          prove -Inative-build/lib -Ilib -Ihttp-tiny/lib -r t xt
+          prove -Inative-build/lib -Ilib -r t xt
       - uses: actions/upload-artifact@v7
         if: inputs.native_bundle && matrix.perl == 'runner'
         with:

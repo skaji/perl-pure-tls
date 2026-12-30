@@ -8,8 +8,9 @@ use Getopt::Long qw(GetOptions);
 my $use_build;
 my $ok = GetOptions('use-build' => \$use_build);
 my ($http, $script) = @ARGV;
-die "Usage: $0 [--use-build] path/to/HTTP-Tiny/lib [script.pl]\n"
-    unless $ok && @ARGV && @ARGV <= 2 && -f "$http/HTTP/Tiny.pm";
+$http //= 'lib';
+die "Usage: $0 [--use-build] [path/to/HTTP-Tiny/lib [script.pl]]\n"
+    unless $ok && @ARGV <= 2 && -f "$http/HTTP/Tiny.pm";
 $script //= 'eg/native-get.pl';
 
 my sub read_file ($path) {
