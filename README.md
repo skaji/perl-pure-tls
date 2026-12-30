@@ -14,8 +14,8 @@ execution and does not check certificate revocation via CRLs or OCSP.
 ## Requirements
 
 You need a compatible 64-bit Perl 5.24 or later,
-[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) v0.1.2
-or later and a current PEM bundle of trusted root certificates.
+[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native),
+and a current PEM bundle of trusted root certificates.
 
 - On **Linux and macOS** (amd64 or arm64), the client reads random bytes
   from `/dev/urandom` and looks for a system CA bundle.
@@ -152,7 +152,7 @@ for HTTP::Tiny integration tests and opt-in public HTTPS checks.
 ## License
 
 - The portions of BearSSL and sse2neon under [native/](native/), including
-  their compiled code in [Images.pm](lib/Perl/Standalone/TLS/Native/Images.pm),
+  their compiled code in [the image modules](lib/Perl/Standalone/TLS/Native/Images/),
   are licensed under the MIT License. See the notices for
   [BearSSL](native/crypto/bearssl/LICENSE) and
   [sse2neon](native/crypto/sse2neon/LICENSE).

@@ -1,7 +1,9 @@
 Revision history for Perl-Standalone-TLS
 
 NEXT
-  - Require Perl::Standalone::Native v0.1.2 or later for the bundled AES-GCM,
+  - Load only the host TLS image and bridge. Use repeated --target options
+    in develop/fatpack-native.pl to bundle selected platforms.
+  - Require Perl::Standalone::Native for the bundled AES-GCM,
     ChaCha20-Poly1305 and X25519 implementations. Remove the Perl
     fallback and backend switches. Abort connection setup if loading
     or the startup self-test fails.

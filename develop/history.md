@@ -1173,7 +1173,7 @@ downloads separately from batches of requests on a single connection.
 
 ## 2026-12-29 — Check in the four native TLS images
 
-The [image module](../lib/Perl/Standalone/TLS/Native/Images.pm) was generated
+The original image module was generated
 from the native sources at `2983a52` with Apple Clang 21.0.0 on macOS and
 GCC 15.3.0 on Linux. Rebuilding both architectures on each OS reproduced
 all four previously tested TLS binaries byte for byte. The [integrity
@@ -1246,7 +1246,7 @@ startup. Recheck short-lived clients when changing the loader or packer.
 
 ## 2026-12-29 — Add Windows amd64 to the native TLS images
 
-The [Windows DLL](../lib/Perl/Standalone/TLS/Native/Images.pm) uses the same
+The [Windows DLL](../lib/Perl/Standalone/TLS/Native/Images/windows_amd64.pm) uses the same
 `pptls_transform` entry point and the existing Perl::Pure::Native Windows
 bridge. Strawberry Perl still supplies Win32::API for entropy and Mozilla::CA
 for trust roots. No compiler or extra cryptographic library is needed on
@@ -1275,7 +1275,7 @@ when changing the image format.
 The five [bundled libraries](native.md) now cover all supported targets.
 Removed the parallel Perl implementations of AES-GCM, ChaCha20-Poly1305
 and X25519, along with their generators, dispatch switches and batch
-processing. Perl::Pure::Native v0.0.1 is a runtime dependency. The first
+processing. Perl::Pure::Native is a runtime dependency. The first
 connection must pass the startup checks before sending ClientHello.
 The protocol, certificate checks and P-256 key exchange remain in Perl.
 
@@ -1302,7 +1302,7 @@ transfers and repeat the standalone tests when changing the loader.
 ## 2026-12-29 — Install Perl::Pure::Native from CPAN
 
 CI and the development instructions now use cpm to install the runtime
-dependencies declared in `META.json`. The [first CPAN release](https://metacpan.org/release/SKAJI/Perl-Pure-Native-v0.0.1)
+dependencies declared in `META.json`. The first CPAN release
 provides both the loader and the CLI. The HTTP::Tiny fork still supplies
 the `SSL_backend` option.
 
@@ -1310,12 +1310,12 @@ The offline TLS and HTTP::Tiny suites passed with the checked-in images
 on macOS arm64 (Perl 5.24, 5.34 and 5.44) and Linux arm64 (Perl 5.42).
 The TLS suite also passed with rebuilt host images. Packaging all five
 existing binaries with the CPAN CLI reproduced `Images.pm` byte for byte.
-Installing the TLS archive into an empty prefix fetched Native v0.0.1
+Installing the TLS archive into an empty prefix fetched Native
 from CPAN. Repeat the packaging check when updating the CLI or images.
 
 ## 2026-12-29 — Rename the client to Perl::Standalone::TLS
 
-The distribution now requires Perl::Standalone::Native v0.1.0 or later.
+The distribution now requires Perl::Standalone::Native.
 Select `Perl::Standalone::TLS` in the HTTP::Tiny fork at `47e7386`.
 The integration tests use `STANDALONE_TLS_FIXTURE` and `STANDALONE_TLS_LIVE`.
 Earlier entries retain the names used at the time.

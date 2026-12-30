@@ -5,12 +5,12 @@ use experimental qw(lexical_subs signatures);
 use Test::More;
 use Perl::Standalone::TLS::Client;
 use Perl::Standalone::TLS::Native;
-use Perl::Standalone::TLS::Native::Images ();
 
 my $class = 'Perl::Standalone::TLS::Native';
 my $target = Perl::Standalone::Native::target();
-my $images = Perl::Standalone::TLS::Native::Images::images();
-my ($digest, $data) = $images->{$target}->@*;
+my $images = 'Perl::Standalone::TLS::Native::Images';
+my $file = "Perl/Standalone/TLS/Native/Images/$target.pm";
+my $module = "$images\::$target";
 
 my sub start () {
     no warnings 'redefine';
@@ -20,15 +20,21 @@ my sub start () {
 
 # Failure to initialize must stop the connection before ClientHello.
 {
-    no warnings 'redefine';
-    local *Perl::Standalone::TLS::Native::Images::images = sub { {} };
+    local $INC{$file} = undef;
     eval { start() };
-    like $@, qr/No native image for \Q$target\E/, 'report the missing target';
-    for my $bad (['0' x 64, $data], [$digest, substr($data, 0, 20)]) {
-        local *Perl::Standalone::TLS::Native::Images::images = sub { +{ $target => $bad } };
-        eval { start() };
-        like $@, qr/Corrupt native image/, 'reject a corrupt TLS image';
-    }
+    like $@, qr/\Q$file\E/, 'report the missing target';
+}
+require $file;
+{
+    no strict 'refs';
+    no warnings 'redefine';
+    my $image = $module->can('image')->();
+    local *{"$module\::image"} = sub { +{ %$image, target => 'other' } };
+    eval { start() };
+    like $@, qr/Expected native image for \Q$target\E/, 'reject a mismatched target';
+    local *{"$module\::image"} = sub { +{ %$image, data => substr($image->{data}, 0, 20) } };
+    eval { start() };
+    like $@, qr/Corrupt native image/, 'reject a corrupt TLS image';
 }
 
 {
@@ -54,8 +60,8 @@ is $checks, 1, 'two connections share one successful self-test';
 
 my $lib = Perl::Standalone::Native->load($images);
 my $native = $class->instance;
-is $native->{x25519}, $lib->function2('pptls_x25519'), 'shared X25519 binding';
-is $native->{p256_public}, $lib->function('pptls_p256_public'), 'single-input P-256 binding';
+is $class->instance, $native, 'reuse the tested TLS bindings';
+is_deeply [grep { m{^Perl/Standalone/TLS/Native/Images/} } keys %INC], [$file], 'only load the host TLS image';
 is $native->{x25519}->('x' x 31, 'y' x 33), undef, 'reject unequal X25519 key widths';
 is $native->{x25519}->('x' x 32, 'y' x 31), undef, 'reject truncated X25519 peer key';
 

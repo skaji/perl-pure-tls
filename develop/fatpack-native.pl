@@ -2,14 +2,16 @@ use v5.24;
 use warnings;
 use experimental qw(lexical_subs signatures);
 
+use lib 'lib';
+use Perl::Standalone::TLS::Native ();
 use File::Find ();
 use Getopt::Long qw(GetOptions);
 
-my $use_build;
-my $ok = GetOptions('use-build' => \$use_build);
+my ($use_build, @targets);
+my $ok = GetOptions('use-build' => \$use_build, 'target=s@' => \@targets);
 my ($http, $script) = @ARGV;
 $http //= 'lib';
-die "Usage: $0 [--use-build] [path/to/HTTP-Tiny/lib [script.pl]]\n"
+die "Usage: $0 [--use-build] [--target NAME ...] [path/to/HTTP-Tiny/lib [script.pl]]\n"
     unless $ok && @ARGV <= 2 && -f "$http/HTTP/Tiny.pm";
 $script //= 'eg/native-get.pl';
 
@@ -24,26 +26,33 @@ my %files;
 File::Find::find({
     no_chdir => 1,
     wanted => sub {
+        return if m{/Native/Images/};
         $files{$1} = $_ if -f && m{\Alib/(Perl/Standalone/TLS(?:/\w+)*\.pm)\z};
     },
 }, 'lib/Perl/Standalone');
 die "Run from the TLS checkout root\n" unless $files{'Perl/Standalone/TLS.pm'};
 
-require Perl::Standalone::Native;
-Perl::Standalone::Native->VERSION(v0.1.2);
-for my $name (qw(Perl/Standalone/Native.pm Perl/Standalone/Native/Bridge.pm
-                 Perl/Standalone/Native/Memfd.pm Perl/Standalone/Native/Windows.pm)) {
+my $images = 'Perl/Standalone/TLS/Native/Images';
+my $root = $use_build ? 'native-build/lib' : 'lib';
+my @supported = qw(darwin_amd64 darwin_arm64 linux_amd64 linux_arm64 windows_amd64);
+unless (@targets) {
+    @targets = grep { !$use_build || -f "$root/$images/$_.pm" } @supported;
+}
+die "Run develop/embed-native.pl first\n" unless @targets;
+my @runtime = ('Perl/Standalone/Native.pm');
+for my $target (@targets) {
+    die "Unknown TLS target '$target'\n" unless grep { $_ eq $target } @supported;
+    my $name = "$images/$target.pm";
+    die "Missing $root/$name\n" unless -f "$root/$name";
+    $files{$name} = "$root/$name";
+    push @runtime, "Perl/Standalone/Native/Bridge/$target.pm";
+}
+push @runtime, 'Perl/Standalone/Native/Memfd.pm' if grep { /^linux_/ } @targets;
+push @runtime, 'Perl/Standalone/Native/Windows.pm' if grep { /^windows_/ } @targets;
+for my $name (@runtime) {
     require $name;
     $files{$name} = $INC{$name};
 }
-
-my $images = 'Perl/Standalone/TLS/Native/Images.pm';
-# A leftover host-only build must never replace the checked-in target set.
-if ($use_build) {
-    die "Run develop/embed-native.pl first\n" unless -f "native-build/lib/$images";
-    $files{$images} = "native-build/lib/$images";
-}
-die "Missing $images\n" unless $files{$images};
 $files{'HTTP/Tiny.pm'} = "$http/HTTP/Tiny.pm";
 my $body = read_file($script);
 my $shebang = $body =~ s/\A(#![^\n]*)\n// ? $1 : '#!/usr/bin/env perl';
@@ -55,7 +64,7 @@ say '# Perl::Standalone::TLS, copyright 2026 Shoichi Kaji (github.com/skaji/perl
 say '# Perl::Standalone::Native, copyright 2026 Shoichi Kaji (github.com/skaji/perl-standalone-native).';
 say '# HTTP::Tiny, copyright Christian Hansen (github.com/skaji/HTTP-Tiny fork).';
 say '# These modules are distributed under the same terms as Perl 5.';
-say '# See the embedded image module for BearSSL and sse2neon notices.';
+say '# See the embedded image modules for BearSSL and sse2neon notices.';
 say 'BEGIN {';
 say '    my %packed;';
 for my $name (sort keys %files) {

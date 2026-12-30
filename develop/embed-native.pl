@@ -5,14 +5,14 @@ use experimental qw(lexical_subs signatures);
 use File::Path qw(make_path);
 use File::Temp ();
 
-die "Usage: $0 darwin-arm64 [linux-amd64 ...]\n" unless @ARGV;
+die "Usage: $0 darwin_arm64 [linux_amd64 ...]\n" unless @ARGV;
 open my $symbols, '<', 'native/exports.txt' or die "Read TLS exports: $!";
 chomp(my @expected = <$symbols>);
 close $symbols;
 
 my @images;
 for my $target (@ARGV) {
-    die "Bad target $target\n" unless $target =~ /\A(?:(?:linux|darwin)-(?:arm64|amd64)|windows-amd64)\z/;
+    die "Bad target $target\n" unless $target =~ /\A(?:(?:linux|darwin)_(?:arm64|amd64)|windows_amd64)\z/;
     my $file = "native-build/tls-$target";
     # Catch stale or unrelated libraries collected from other build hosts.
     # The build checks the actual exports. The CLI checks format and CPU.
@@ -26,24 +26,28 @@ for my $target (@ARGV) {
 }
 
 # Package the libraries together. Add the required notices before making
-# the module available to tests, the fatpacker or a distribution update.
-my $dir = 'native-build/lib/Perl/Standalone/TLS/Native';
+# each module available to tests, the fatpacker or a distribution update.
+my $dir = 'native-build/lib/Perl/Standalone/TLS/Native/Images';
 make_path($dir);
 my $tmp = File::Temp->newdir(DIR => 'native-build');
 system($^X, '-S', 'perl-standalone-native', '--module', 'Perl::Standalone::TLS::Native::Images',
     '--output-dir', "$tmp", @images) == 0
     or die "Failed to package TLS images with perl-standalone-native\n";
 
-my $path = "$tmp/Perl/Standalone/TLS/Native/Images.pm";
-open my $out, '>>:raw', $path or die "Open $path: $!";
+my $notices = '';
 for my $file (qw(native/crypto/bearssl/LICENSE native/crypto/sse2neon/LICENSE)) {
     open my $in, '<:raw', $file or die "Read $file: $!";
     local $/;
     my $license = <$in>;
     die "Empty license: $file" unless length $license;
     $license =~ s/^(?=.)/# /mg;
-    print {$out} "\n# $file\n$license" or die "Write $path: $!";
+    $notices .= "\n# $file\n$license";
 }
-close $out or die "Close $path: $!";
-rename $path, "$dir/Images.pm" or die "Replace $dir/Images.pm: $!";
-say "Created $dir/Images.pm";
+for my $target (@ARGV) {
+    my $path = "$tmp/Perl/Standalone/TLS/Native/Images/$target.pm";
+    open my $out, '>>:raw', $path or die "Open $path: $!";
+    print {$out} $notices or die "Write $path: $!";
+    close $out or die "Close $path: $!";
+    rename $path, "$dir/$target.pm" or die "Replace $dir/$target.pm: $!";
+    say "Created $dir/$target.pm";
+}

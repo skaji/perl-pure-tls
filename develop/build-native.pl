@@ -13,9 +13,9 @@ my $machine = $win32 ? 'x86_64' : (POSIX::uname())[4];
 my $host = $machine eq 'x86_64' ? 'amd64'
          : $machine =~ /\A(?:aarch64|arm64)\z/ ? 'arm64' : die "Unknown host CPU\n";
 my $arch = shift // $host;
-die "Usage: $0 [amd64|arm64|windows-amd64]\n"
-    unless !@ARGV && $arch =~ /\A(?:amd64|arm64|windows-amd64)\z/;
-my $windows = $win32 || $arch eq 'windows-amd64';
+die "Usage: $0 [amd64|arm64|windows_amd64]\n"
+    unless !@ARGV && $arch =~ /\A(?:amd64|arm64|windows_amd64)\z/;
+my $windows = $win32 || $arch eq 'windows_amd64';
 die "Expected Windows AMD64\n" if $windows && $arch eq 'arm64';
 $arch = 'amd64' if $windows;
 my $darwin = !$windows && $^O eq 'darwin';
@@ -24,7 +24,7 @@ my $prefix = $windows && !$win32 ? 'x86_64-w64-mingw32-'
            : !$darwin && $arch ne $host ? "$cpu-linux-gnu-" : '';
 my $cc = $ENV{CC} // ($windows || $prefix ? $prefix . 'gcc' : 'cc');
 my $dir = File::Temp->newdir;
-my $target = $windows ? 'windows-amd64' : "$^O-$arch";
+my $target = $windows ? 'windows_amd64' : $^O . "_$arch";
 make_path('native-build');
 
 my sub run (@args) {

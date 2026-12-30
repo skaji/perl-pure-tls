@@ -21,8 +21,8 @@ Use a Git checkout for development. The distribution archive excludes
 ## Runtime dependencies
 
 The TLS client needs Perl 5.24 or later and
-[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native) v0.1.2
-or later on a [supported platform](../README.md#requirements). The
+[Perl::Standalone::Native](https://metacpan.org/pod/Perl::Standalone::Native)
+on a [supported platform](../README.md#requirements). The
 [standalone script](native.md#pack-the-checked-in-images) bundles this
 runtime along with the TLS images and HTTP::Tiny fork. From the TLS
 checkout, install the runtime and CLI from CPAN and set the search paths
